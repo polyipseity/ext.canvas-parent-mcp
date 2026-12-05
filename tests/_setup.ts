@@ -26,27 +26,19 @@ beforeEach(() => {
   // their own body and remove it again.
 });
 
+const REAL_CACHE = join(homedir(), '.canvas-parent-mcp');
+const PREEXISTED = existsSync(REAL_CACHE);
+
 afterAll(() => {
   rmSync(CACHE_DIR, { recursive: true, force: true });
 
-  // The tripwire, and why the guards above are not enough on their own: both
-  // work through process.env, and a client that reads an INJECTED env bypasses
-  // them completely — the path resolver then falls back to os.homedir(), which
-  // no environment variable can redirect. Fixing exactly that plumbing in
-  // schoolpass-mcp is what created a real file under $HOME.
-  //
-  // So assert the outcome rather than the mechanism.
-  const leaked = join(homedir(), '.canvas-parent-mcp');
-  if (existsSync(leaked)) {
-    // Remove it BEFORE throwing. Detecting the leak and leaving it behind
-    // pollutes the developer's home directory with the very file the guard
-    // exists to prevent — and the next run would then fail on the debris of
-    // the last one rather than on anything it did itself.
-    rmSync(leaked, { recursive: true, force: true });
+  // Tripwire: never delete the real cache, and never tolerate one a test
+  // created during the run. A pre-existing cache is left untouched.
+  if (!PREEXISTED && existsSync(REAL_CACHE)) {
     throw new Error(
-      `A test wrote to ${leaked}. The suite must never touch the real home ` +
-        'directory — inject CANVAS_SESSION_CACHE=false (or a temp CANVAS_SESSION_FILE) ' +
-        'into the env that test hands the client.',
+      `A test created ${REAL_CACHE}. The suite must never touch the real home directory — ` +
+        'inject CANVAS_SESSION_CACHE=false (or a temp CANVAS_SESSION_FILE) into the env that ' +
+        'test hands the client.',
     );
   }
 });
