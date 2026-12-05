@@ -8,7 +8,7 @@ import {
   startOobLogin,
   finishOobLogin,
 } from '../src/oob-login.js';
-import { QrLoginError } from '../src/qr-login.js';
+import { MOBILE_USER_AGENT, QrLoginError } from '../src/qr-login.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -116,6 +116,18 @@ describe('parsePastedCode', () => {
 });
 
 describe('startOobLogin', () => {
+  it('uses the student identity for the printed flow', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: true, base_url: 'https://cms.instructure.com', client_id: 'id', client_secret: 'secret' }),
+    );
+    const start = await startOobLogin('cms.instructure.com');
+    expect(start.client.family).toBe('student');
+    expect(start.client.userAgent).toBe(MOBILE_USER_AGENT);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      `user_agent=${encodeURIComponent(MOBILE_USER_AGENT)}`,
+    );
+  });
+
   it('fetches the mobile client from the sso host and returns the auth url', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes(VERIFY));
     const start = await startOobLogin('https://cms.instructure.com/');

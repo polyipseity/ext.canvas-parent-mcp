@@ -9,9 +9,10 @@
 // no webview, so the code is printed by Canvas and pasted back here.
 //
 // Protocol details follow the official client, not the third-party reference
-// script: mobile_verify carries only `domain` (GetMobileVerifyRequest), the auth
-// URL carries `mobile=1` and no `state` (LoginWebRequest), and the token POST is
-// form-encoded with the oob redirect_uri replayed.
+// script: mobile_verify carries `domain` and `user_agent`, plus a matching
+// `User-Agent` header (GetMobileVerifyRequest), the auth URL carries `mobile=1`
+// and no `state` (LoginWebRequest), and the token POST is form-encoded with the
+// oob redirect_uri replayed.
 
 import {
   CODE_PARAMS,
