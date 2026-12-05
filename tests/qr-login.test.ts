@@ -255,6 +255,28 @@ describe('exchangeAuthCode', () => {
     });
   });
 
+  it('replays redirect_uri in the body when one is given', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
+      );
+    await exchangeAuthCode(client, 'c', 'urn:ietf:wg:oauth:2.0:oob');
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.redirect_uri).toBe('urn:ietf:wg:oauth:2.0:oob');
+  });
+
+  it('omits redirect_uri from the body when none is given', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
+      );
+    await exchangeAuthCode(client, 'c');
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(body).not.toHaveProperty('redirect_uri');
+  });
+
   it('throws when the response omits a refresh_token', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({ access_token: 'at', token_type: 'Bearer', user: { id: '1', name: 'x' } }),
