@@ -128,7 +128,7 @@ Backup and sync tools that run as you can still copy that file. On a shared or b
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code` — the browser URL carries no `domain`, so set `CANVAS_BASE_URL` before running the helper.
+2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code`. That browser URL has no `domain`, so export `CANVAS_BASE_URL` first.
 3. Run the bundled helper:
 
    ```sh
@@ -137,7 +137,7 @@ Backup and sync tools that run as you can still copy that file. On a shared or b
 
 #### Option B — browser paste-code (no QR)
 
-Works when the QR page isn't enabled on your domain. This is the flow the official app defines but doesn't use: Canvas prints the authorization code on screen and you paste it back.
+Works when the QR page isn't enabled on your domain. The official app defines this flow but doesn't use it. Canvas prints the authorization code on screen, and you paste it back.
 
 1. Run the helper with your Canvas host and keep the terminal open:
 
@@ -148,7 +148,7 @@ Works when the QR page isn't enabled on your domain. This is the flow the offici
 2. Open the printed URL, sign in, approve access. Canvas shows an authorization code.
 3. Paste the code (or the whole URL from the address bar) into the terminal and press Enter.
 
-Both options call Canvas's public `mobile_verify.json` on the SSO host for the mobile client_id/client_secret. They exchange the code for an access+refresh token pair, then print `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` / `CANVAS_REFRESH_TOKEN` to stdout. The refresh token is sensitive — treat it like a password.
+Both options call Canvas's public `mobile_verify.json` on the SSO host to get the mobile client_id/client_secret. They exchange the code for an access and refresh token pair. The helper then prints `CANVAS_BASE_URL`, `CANVAS_CLIENT_ID`, `CANVAS_CLIENT_SECRET` and `CANVAS_REFRESH_TOKEN` to stdout. The refresh token is sensitive — treat it like a password.
 
 ## Upgrading
 
