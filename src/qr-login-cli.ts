@@ -40,11 +40,12 @@ function reportLogin(result: QrLoginResult): void {
 }
 
 /**
- * A webview-strategy QR URL carries only a code, so the domain has to come from
- * CANVAS_BASE_URL. `parseQrLoginUrl` only strips a trailing slash, so a value
- * with a path (`https://host/canvas`) would reach Canvas as `domain=host/canvas`;
- * resolving it here validates the host first, and an unusable value simply
- * leaves the fallback unset.
+ * A QR usually carries `domain` next to its Android grant, but a bare code URL
+ * carries the grant alone, so the domain then has to come from CANVAS_BASE_URL.
+ * `parseQrLoginUrl` only strips a trailing slash, so a value with a path
+ * (`https://host/canvas`) would reach Canvas as `domain=host/canvas`; resolving
+ * it here validates the host first, and an unusable value simply leaves the
+ * fallback unset.
  */
 function fallbackDomainFromEnv(): string | undefined {
   const raw = process.env.CANVAS_BASE_URL;
@@ -115,13 +116,18 @@ function usage(): string {
     '   or: canvas-parent-mcp-qr-login --oob <canvas-domain>\n' +
     '        (no QR needed: prints an authorization URL, then reads the code you paste)\n' +
     '\n' +
-    '<qr-url> is either the decoded QR from <canvas>/profile/qr_mobile_login or the\n' +
-    "URL the browser lands on after signing in (its 'code' parameter is what matters;\n" +
-    'the domain then comes from CANVAS_BASE_URL).\n' +
+    '<qr-url> is the decoded QR from <canvas>/profile/qr_mobile_login. It carries\n' +
+    'the Android grant this helper redeems; the domain comes from the QR, or from\n' +
+    'CANVAS_BASE_URL when the QR carries none. The URL the browser lands on after\n' +
+    'signing in carries only a code, so use the --oob paste-code flow for that.\n' +
     '\n' +
     '--oob works on domains where the QR page is disabled. It mirrors the official\n' +
     "Canvas app: a 'code' in the URL, or an authorization code pasted back. The\n" +
     'printed URL carries no state and no device spoofing.\n' +
+    '\n' +
+    'Env: CANVAS_BASE_URL (bare host for --oob and for a QR URL without one),\n' +
+    '     CANVAS_MOBILE_USER_AGENT (override the "candroid/<version> (<build>)" UA\n' +
+    '     when Canvas rejects it with mobile_verify result 3).\n' +
     '\n' +
     'Outputs CANVAS_* env vars to stdout.\n'
   );
