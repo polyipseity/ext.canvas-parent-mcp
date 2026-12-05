@@ -46,6 +46,7 @@ vars and this step can't be skipped:
 
 ```sh
 eval "$(npx canvas-parent-mcp-qr-login "<qr-url>" | sed 's/^/export /')"
+# or, for a domain where the QR page is disabled:
 eval "$(npx canvas-parent-mcp-qr-login --oob "$CANVAS_BASE_URL" | sed 's/^/export /')"
 ```
 

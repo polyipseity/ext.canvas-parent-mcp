@@ -128,7 +128,7 @@ Backup and sync tools that run as you can still copy that file. On a shared or b
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code`.
+2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code` — the browser URL carries no `domain`, so set `CANVAS_BASE_URL` before running the helper.
 3. Run the bundled helper:
 
    ```sh
