@@ -301,6 +301,122 @@ describe('fetchMobileClient', () => {
     ).resolves.toMatchObject({ clientId: 'id' });
   });
 
+  it.each([
+    [0, undefined],
+    ['0', undefined],
+    [2, /does not allow mobile app sign-in/],
+    ['2', /does not allow mobile app sign-in/],
+    [3, /CANVAS_MOBILE_USER_AGENT/],
+    ['3', /CANVAS_MOBILE_USER_AGENT/],
+    [7, /result 7/],
+    ['7', /result 7/],
+  ])('maps result %s', async (result, expected) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: false, result }),
+    );
+    const call = fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
+    // authorized:false, so a passing result check must win first and the
+    // fall-through must then report "not authorized".
+    await expect(call).rejects.toThrow(expected ?? /not authorized/);
+  });
+
+  it('names a non-numeric result instead of guessing', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: true, result: 'yes' }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).rejects.toThrow(/non-numeric result: 'yes'/);
+  });
+
+  it('rejects a string that parses to a non-finite number', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: true, result: 'Infinity' }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).rejects.toThrow(/non-numeric result: 'Infinity'/);
+  });
+
+  it('treats an empty string result as absent', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({
+        authorized: true,
+        result: '  ',
+        base_url: 'https://cms.instructure.com',
+        client_id: 'id',
+        client_secret: 'secret',
+      }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).resolves.toMatchObject({ clientId: 'id' });
+  });
+
+  it('treats a null result as absent', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({
+        authorized: true,
+        result: null,
+        base_url: 'https://cms.instructure.com',
+        client_id: 'id',
+        client_secret: 'secret',
+      }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).resolves.toMatchObject({ clientId: 'id' });
+  });
+
+  it('treats a non-finite number result as absent', async () => {
+    // JSON cannot carry Infinity; stub json() so the runtime sees a real non-finite number.
+    const res = jsonRes({
+      authorized: true,
+      result: 0,
+      base_url: 'https://cms.instructure.com',
+      client_id: 'id',
+      client_secret: 'secret',
+    });
+    vi.spyOn(res, 'json').mockResolvedValue({
+      authorized: true,
+      result: Number.POSITIVE_INFINITY,
+      base_url: 'https://cms.instructure.com',
+      client_id: 'id',
+      client_secret: 'secret',
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(res);
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).resolves.toMatchObject({ clientId: 'id' });
+  });
+
+  it('rejects an unexpected result type', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: true, result: true }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).rejects.toThrow(/unexpected result type: boolean/);
+  });
+
+  it('adds the User-Agent hint to a 401 or 403 refusal', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('blocked', { status: 403, statusText: 'Forbidden' }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).rejects.toThrow(/CANVAS_MOBILE_USER_AGENT/);
+  });
+
+  it('adds the User-Agent hint to a 401 refusal', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('denied', { status: 401, statusText: 'Unauthorized' }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
+    ).rejects.toThrow(/CANVAS_MOBILE_USER_AGENT/);
+  });
+
   it('throws when authorized is false', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({ authorized: false, base_url: null, client_id: null, client_secret: null }),
@@ -619,6 +735,24 @@ describe('qrLogin orchestrator', () => {
     expect(fetchMock.mock.calls[0][0]).toContain('sso.beta.canvaslms.com');
   });
 
+  it('names both causes of a refused exchange', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({
+          authorized: true,
+          base_url: 'https://cms.instructure.com',
+          client_id: 'id',
+          client_secret: 'secret',
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response('{"error":"invalid_grant"}', { status: 400, statusText: 'Bad Request' }),
+      );
+    await expect(
+      qrLogin('https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android=x'),
+    ).rejects.toThrow(/expires after ten minutes[\s\S]*account cannot redeem/);
+  });
+
   it('appends the QR expiry hint to a 400 token exchange failure', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
@@ -632,7 +766,15 @@ describe('qrLogin orchestrator', () => {
       .mockResolvedValueOnce(
         new Response('{"error":"invalid_grant"}', { status: 400, statusText: 'Bad Request' }),
       );
-    await expect(qrLogin(VALID_QR)).rejects.toThrow(/10 minutes/);
+    const err: Error = await qrLogin(VALID_QR).then(
+      () => {
+        throw new Error('expected rejection');
+      },
+      (e: Error) => e,
+    );
+    expect(err.message).toMatch(/expires after ten minutes/);
+    expect(err.message).toMatch(/account cannot redeem/);
+    expect(err.message).not.toMatch(/profile\/qr_mobile_login/);
   });
 
   it('leaves a non-400 exchange failure unhinted', async () => {

@@ -174,6 +174,24 @@ export function normalizeDomain(raw: string): string {
   return stripped;
 }
 
+function readResult(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'number') {
+    if (Number.isFinite(value)) return value;
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return undefined;
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+    throw new QrLoginError(
+      `mobile_verify returned a non-numeric result: '${truncateErrorMessage(trimmed, 40)}'`,
+    );
+  }
+  throw new QrLoginError(`mobile_verify returned an unexpected result type: ${typeof value}`);
+}
+
 export interface MobileClient {
   readonly baseUrl: string;
   readonly clientId: string;
@@ -194,6 +212,14 @@ export async function fetchMobileClient(
     headers: { Accept: 'application/json', 'User-Agent': identity.userAgent },
     signal: requestSignal(),
   });
+  if (res.status === 401 || res.status === 403) {
+    const body = truncateErrorMessage(await res.text(), 200);
+    throw new QrLoginError(
+      `mobile_verify refused the request (${res.status} ${res.statusText}). Canvas gates the ` +
+        `mobile client on the User-Agent, so ${UA_ENV[identity.family]} is the first thing to check: ` +
+        `${body}`,
+    );
+  }
   if (!res.ok) {
     // Fleet-shared sanitizer: redacts Bearer tokens/JWTs FIRST, then truncates,
     // so upstream error bodies can't leak secrets into the thrown message.
@@ -202,26 +228,27 @@ export async function fetchMobileClient(
   }
   const data = (await res.json()) as {
     authorized?: boolean;
-    result?: number;
+    result?: unknown;
     base_url?: string;
     client_id?: string;
     client_secret?: string;
   };
-  if (data.result === 2) {
+  const result = readResult(data.result);
+  if (result === 2) {
     throw new QrLoginError(
       `'${domain}' does not allow mobile app sign-in (mobile_verify result 2). ` +
         'Use a personal access token or the browser sessions mode instead.',
     );
   }
-  if (data.result === 3) {
+  if (result === 3) {
     throw new QrLoginError(
       `Canvas rejected the mobile User-Agent (mobile_verify result 3). ` +
         'Set CANVAS_MOBILE_USER_AGENT to the current Canvas Student app value, ' +
         'e.g. "candroid/<version> (<build>)".',
     );
   }
-  if (data.result !== undefined && data.result !== 0) {
-    throw new QrLoginError(`mobile_verify refused '${domain}' (result ${data.result}).`);
+  if (result !== undefined && result !== 0) {
+    throw new QrLoginError(`mobile_verify refused '${domain}' (result ${result}).`);
   }
   if (data.authorized !== true) {
     throw new QrLoginError(
@@ -291,8 +318,8 @@ export async function exchangeAuthCode(
     // The token endpoint can echo the POSTed client_secret/code in its error
     // body — redact (then truncate) before surfacing, matching the client.ts
     // OAuth refresh path.
-    const body = truncateErrorMessage(await res.text(), 200);
-    throw new QrLoginError(`Token exchange failed: ${res.status} ${res.statusText}: ${body}`);
+    const errorBody = truncateErrorMessage(await res.text(), 200);
+    throw new QrLoginError(`Token exchange failed: ${res.status} ${res.statusText}: ${errorBody}`);
   }
   const data = (await res.json()) as {
     access_token?: string;
@@ -336,8 +363,8 @@ export async function qrLogin(qrUrl: string, options: ParseOptions = {}): Promis
     if (isExpiredCodeExchange(err)) {
       throw new QrLoginError(
         `${err.message}\n` +
-          'The QR at /profile/qr_mobile_login is single-use and expires after 10 minutes — ' +
-          'generate a fresh one and retry.',
+          'A QR works once and expires after ten minutes. A fresh QR that fails the same way ' +
+          'carries a grant this account cannot redeem.',
       );
     }
     throw err;
