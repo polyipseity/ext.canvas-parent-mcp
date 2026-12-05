@@ -110,7 +110,7 @@ CANVAS_CLIENT_SECRET=...
 CANVAS_REFRESH_TOKEN=...
 ```
 
-If your account uses SSO and you can't use fetchproxy (e.g. headless server), mint OAuth credentials by reusing the Canvas mobile-app QR-login flow. See [Bootstrapping OAuth for SSO accounts](#bootstrapping-oauth-for-sso-accounts) below.
+If your account uses SSO and you can't use fetchproxy (e.g. headless server), mint OAuth credentials by reusing the Canvas mobile-app QR-login flow. That helper signs in as the Canvas Student Android app. See [Bootstrapping OAuth for SSO accounts](#bootstrapping-oauth-for-sso-accounts) below.
 </details>
 
 **Precedence when multiple are set:** `CANVAS_TOKEN` > username/password > OAuth > fetchproxy.
@@ -125,19 +125,29 @@ Backup and sync tools that run as you can still copy that file. On a shared or b
 
 ### Bootstrapping OAuth for SSO accounts
 
+Both options sign in as the **Canvas Student Android app**. That identity is why an SSO tenant accepts the exchange. Canvas only gives the mobile OAuth client to an app it recognises, and it only redeems the grant minted for that app. You sign in to Canvas yourself, in the app or the browser, so the helper never asks for your password.
+
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code`. That browser URL has no `domain`, so export `CANVAS_BASE_URL` first.
+2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems an Android one (`code_android`, `code_android_teacher` or `code_android_parent`).
 3. Run the bundled helper:
 
    ```sh
    npx canvas-parent-mcp-qr-login "<decoded-qr-url>" >> .env
    ```
 
+A QR works once and expires after ten minutes. A fresh QR that still fails with `invalid_grant` was already opened once; generate a new one and retry.
+
+The bundled Android User-Agent is Canvas Student build 300 (`candroid/8.12.0 (300)`), recorded on 2026-12-05. If your Canvas is newer than that date, the string may be stale, and `mobile_verify result 3` is how Canvas reports it. Set `CANVAS_MOBILE_USER_AGENT` to the current value in the form `candroid/<version> (<build>)`, then run the helper again.
+
+Read the current build from the Play Store listing for `com.instructure.candroid`, from `aapt dump badging <apk>`, or from the release tags of [`instructure/canvas-android`](https://github.com/instructure/canvas-android). The `MOBILE_USER_AGENT` docblock in `src/qr-login.ts` lists the steps to confirm and refresh the value; bumping the constant is a one-line change plus its test.
+
 #### Option B — browser paste-code (no QR)
 
 Works when the QR page isn't enabled on your domain. The official app defines this flow but doesn't use it. Canvas prints the authorization code on screen, and you paste it back.
+
+Use it for a QR this helper refuses as well. A QR that carries only iOS grants, or the URL your browser lands on after a mobile sign-in, both belong here: they carry a `code`, not an Android grant.
 
 1. Run the helper with your Canvas host and keep the terminal open:
 

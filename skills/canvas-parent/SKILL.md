@@ -47,7 +47,7 @@ npm install && npm run build
 ### Alternatives (env-var)
 
 - **Personal access token** — set `CANVAS_TOKEN`. Most institutions have disabled this for non-admins.
-- **OAuth** — set `CANVAS_CLIENT_ID`, `CANVAS_CLIENT_SECRET`, `CANVAS_REFRESH_TOKEN`. Bootstrap via `canvas-parent-mcp-qr-login` (QR URL, or `--oob <domain>` where the QR page is disabled).
+- **OAuth** — set `CANVAS_CLIENT_ID`, `CANVAS_CLIENT_SECRET`, `CANVAS_REFRESH_TOKEN`. Bootstrap via `canvas-parent-mcp-qr-login` (QR URL, or `--oob <domain>` where the QR page is disabled). The helper signs in as the Canvas Student Android app, which is what an SSO tenant accepts. So it redeems that app's Android grant (`code_android`, plus the teacher and parent variants), and each QR works once within ten minutes. If Canvas rejects the bundled User-Agent, set `CANVAS_MOBILE_USER_AGENT` to `candroid/<version> (<build>)`.
 - **Username/password (session-scrape)** — set `CANVAS_USERNAME` + `CANVAS_PASSWORD`. Direct Canvas accounts only (no SSO/2FA). Brittle.
 
 Precedence when multiple are set: `CANVAS_TOKEN` > username/password > OAuth > fetchproxy. Set `CANVAS_DISABLE_FETCHPROXY=1` to opt out of the fallback.

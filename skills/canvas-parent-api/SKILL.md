@@ -35,9 +35,14 @@ export CANVAS_TOKEN=<token from the UI>
 
 In the Canvas mobile app: Account → **QR for Login** (or "Pair with
 Observer/QR Login"), scan it with any camera to get the URL it encodes
-(`https://sso.canvaslms.com/canvas/login?domain=...&code=...`). Exchange it
-once for OAuth credentials with the helper this same repo ships (no MCP
-server needs to be *running* — it's a one-off CLI).
+(`https://sso.canvaslms.com/canvas/login?domain=...&code_android=...`).
+Exchange it once for OAuth credentials with the helper this same repo ships
+(no MCP server needs to be *running* — it's a one-off CLI). The helper signs
+in as the Canvas Student Android app, which is what an SSO tenant accepts.
+So it needs the QR's Android grant; a URL carrying only `code` (the page your
+browser lands on after signing in) belongs to the `--oob` flag instead. If
+Canvas rejects the bundled User-Agent, set `CANVAS_MOBILE_USER_AGENT` to the
+current `candroid/<version> (<build>)` value.
 
 It prints four `NAME=value` lines to stdout
 (`CANVAS_BASE_URL`/`CANVAS_CLIENT_ID`/`CANVAS_CLIENT_SECRET`/`CANVAS_REFRESH_TOKEN`)
