@@ -82,6 +82,45 @@ describe('parseQrLoginUrl', () => {
     const url = 'https://sso.canvaslms.com/canvas/login?domain=https://cms.instructure.com/&code=x';
     expect(parseQrLoginUrl(url).domain).toBe('cms.instructure.com');
   });
+
+  it('accepts the teacher app code parameter', () => {
+    const url =
+      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_ios_teacher=abc';
+    expect(parseQrLoginUrl(url).code).toBe('abc');
+  });
+
+  it('prefers code over code_ios_teacher when both are present', () => {
+    const url =
+      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code=plain&code_ios_teacher=teacher';
+    expect(parseQrLoginUrl(url).code).toBe('plain');
+  });
+
+  it('ignores an empty code_ios_teacher', () => {
+    const url = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_ios_teacher=';
+    expect(() => parseQrLoginUrl(url)).toThrow(/code/);
+  });
+
+  it('accepts the webview redirect URL when a fallback domain is supplied', () => {
+    const url = 'https://sso.canvaslms.com/canvas/login?code=abc';
+    expect(parseQrLoginUrl(url, { fallbackDomain: 'https://cms.instructure.com/' })).toEqual({
+      ssoHost: 'sso.canvaslms.com',
+      domain: 'cms.instructure.com',
+      code: 'abc',
+    });
+  });
+
+  it('names CANVAS_BASE_URL when a bare code URL has no fallback', () => {
+    expect(() => parseQrLoginUrl('https://sso.canvaslms.com/canvas/login?code=abc')).toThrow(
+      /CANVAS_BASE_URL/,
+    );
+  });
+
+  it('still prefers the domain parameter over the fallback', () => {
+    const url = 'https://sso.canvaslms.com/canvas/login?domain=x.instructure.com&code=abc';
+    expect(parseQrLoginUrl(url, { fallbackDomain: 'cms.instructure.com' }).domain).toBe(
+      'x.instructure.com',
+    );
+  });
 });
 
 describe('fetchMobileClient', () => {
@@ -336,6 +375,43 @@ describe('qrLogin orchestrator', () => {
 
     await qrLogin('https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code=c');
     expect(fetchMock.mock.calls[0][0]).toContain('sso.beta.canvaslms.com');
+  });
+
+  it('appends the QR expiry hint to a 400 token exchange failure', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({
+          authorized: true,
+          base_url: 'https://cms.instructure.com/',
+          client_id: 'a',
+          client_secret: 'b',
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response('{"error":"invalid_grant"}', { status: 400, statusText: 'Bad Request' }),
+      );
+    await expect(qrLogin(VALID_QR)).rejects.toThrow(/10 minutes/);
+  });
+
+  it('leaves a non-400 exchange failure unhinted', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({
+          authorized: true,
+          base_url: 'https://cms.instructure.com/',
+          client_id: 'a',
+          client_secret: 'b',
+        }),
+      )
+      .mockResolvedValueOnce(new Response('nope', { status: 401, statusText: 'Unauthorized' }));
+    const err: Error = await qrLogin(VALID_QR).then(
+      () => {
+        throw new Error('expected rejection');
+      },
+      (e: Error) => e,
+    );
+    expect(err.message).toMatch(/401/);
+    expect(err.message).not.toMatch(/10 minutes/);
   });
 });
 

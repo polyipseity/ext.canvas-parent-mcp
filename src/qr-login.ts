@@ -26,7 +26,22 @@ export interface ParsedQr {
   code: string;
 }
 
-export function parseQrLoginUrl(qrUrl: string): ParsedQr {
+export interface ParseOptions {
+  /**
+   * Domain to use when the URL carries a code but no `domain` parameter — the
+   * official app's default webview strategy ends on
+   * `<login host>/canvas/login?code=…` (MobileVerify.swift), so a user can paste
+   * that URL instead of a QR. The CLI supplies CANVAS_BASE_URL here.
+   */
+  fallbackDomain?: string;
+}
+
+// Both queried by the official client: `code` for Student/Parent/Horizon,
+// `code_ios_teacher` for the Teacher app (GetSSOLogin.codeForApp). Shared with
+// oob-login.ts, which accepts the same params in a pasted URL.
+export const CODE_PARAMS = ['code', 'code_ios_teacher'] as const;
+
+export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): ParsedQr {
   let url: URL;
   try {
     url = new URL(qrUrl);
@@ -45,13 +60,22 @@ export function parseQrLoginUrl(qrUrl: string): ParsedQr {
     throw new QrLoginError(`Expected path /canvas/login, got '${url.pathname}'`);
   }
   const rawDomain = url.searchParams.get('domain');
-  if (!rawDomain) throw new QrLoginError("QR URL is missing 'domain' query parameter");
-  const code = url.searchParams.get('code');
+  const fallback =
+    options.fallbackDomain === undefined ? undefined : normalizeDomain(options.fallbackDomain);
+  const domain = rawDomain ?? fallback;
+  if (!domain) {
+    throw new QrLoginError(
+      "QR URL is missing 'domain' query parameter (set CANVAS_BASE_URL to accept a bare code URL)",
+    );
+  }
+  const code = CODE_PARAMS.map((key) => url.searchParams.get(key)).find(
+    (value): value is string => value !== null && value !== '',
+  );
   if (!code) throw new QrLoginError("QR URL is missing 'code' query parameter");
-  return { ssoHost: url.hostname, domain: normalizeDomain(rawDomain), code };
+  return { ssoHost: url.hostname, domain: normalizeDomain(domain), code };
 }
 
-function normalizeDomain(raw: string): string {
+export function normalizeDomain(raw: string): string {
   const stripped = raw.replace(/^https?:\/\//, '').replace(/\/$/, '');
   return stripped;
 }
@@ -152,9 +176,27 @@ export async function exchangeAuthCode(
 
 export interface QrLoginResult extends MobileClient, ExchangeResult {}
 
-export async function qrLogin(qrUrl: string): Promise<QrLoginResult> {
-  const parsed = parseQrLoginUrl(qrUrl);
+// The QR is single-use and expires after 10 minutes (Canvas profile page); a
+// consumed or stale code comes back as a 400 from the token endpoint. Say so,
+// instead of leaving the user staring at invalid_grant.
+function isExpiredCodeExchange(err: unknown): err is QrLoginError {
+  return err instanceof QrLoginError && /^Token exchange failed: 400/.test(err.message);
+}
+
+export async function qrLogin(qrUrl: string, options: ParseOptions = {}): Promise<QrLoginResult> {
+  const parsed = parseQrLoginUrl(qrUrl, options);
   const client = await fetchMobileClient(parsed.domain, parsed.ssoHost);
-  const tokens = await exchangeAuthCode(client, parsed.code);
-  return { ...client, ...tokens };
+  try {
+    const tokens = await exchangeAuthCode(client, parsed.code);
+    return { ...client, ...tokens };
+  } catch (err) {
+    if (isExpiredCodeExchange(err)) {
+      throw new QrLoginError(
+        `${err.message}\n` +
+          'The QR at /profile/qr_mobile_login is single-use and expires after 10 minutes — ' +
+          'generate a fresh one and retry.',
+      );
+    }
+    throw err;
+  }
 }
