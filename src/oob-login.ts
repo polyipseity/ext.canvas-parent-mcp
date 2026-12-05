@@ -11,10 +11,11 @@
 // Protocol details follow the official client, not the third-party reference
 // script: mobile_verify carries only `domain` (GetMobileVerifyRequest), the auth
 // URL carries `mobile=1` and no `state` (LoginWebRequest), and the token POST is
-// JSON (PostLoginOAuthRequest) plus the doc-mandated redirect_uri replay.
+// form-encoded with the oob redirect_uri replayed.
 
 import {
   CODE_PARAMS,
+  OOB_REDIRECT_URI,
   QrLoginError,
   exchangeAuthCode,
   fetchMobileClient,
@@ -23,9 +24,9 @@ import {
   type MobileClient,
 } from './qr-login.js';
 
-// Canvas's registered out-of-band redirect for native clients; the same value is
-// replayed at the token exchange (canvas-lms doc/api/oauth.md, step 3).
-export const OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob';
+// Canvas's registered out-of-band redirect for native clients; declared in
+// qr-login.ts, which owns the token exchange that always replays it.
+export { OOB_REDIRECT_URI };
 
 // Inferring the login host: the official client only ever talks to these three
 // (GetSSOLogin accepted hosts). A bare domain carries no hint, so non-prod

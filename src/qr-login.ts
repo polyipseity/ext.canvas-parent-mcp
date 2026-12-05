@@ -1,5 +1,7 @@
-// Canvas mobile QR login flow — mirrors the canvas-ios reference implementation
-// (Core/Core/Features/Login/{MobileVerify,APIOAuth,GetSSOLogin}.swift).
+// Canvas mobile QR login flow — the QR and mobile_verify steps mirror the
+// canvas-ios reference implementation
+// (Core/Core/Features/Login/{MobileVerify,APIOAuth,GetSSOLogin}.swift); the
+// token exchange follows the Canvas Android app.
 //
 // 1. The QR encodes:    https://sso.canvaslms.com/canvas/login?domain=<host>&code_android=<one-time>
 // 2. mobile_verify.json hands out the mobile client_id/client_secret for that domain.
@@ -200,26 +202,40 @@ export interface ExchangeResult {
   user: { id: string; name: string };
 }
 
+/**
+ * Canvas's registered out-of-band redirect for native clients. Every exchange
+ * replays it: the Canvas Android app sends it unconditionally, and the OAuth
+ * doc requires the same redirect_uri at exchange as at authorization
+ * (doc/api/oauth.md, step 3). Declared here because this module owns the
+ * exchange; `oob-login.ts` re-exports it.
+ */
+export const OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob';
+
 export async function exchangeAuthCode(
   client: MobileClient,
   code: string,
-  redirectUri?: string,
+  redirectUri = OOB_REDIRECT_URI,
+  userAgent = mobileUserAgent(),
 ): Promise<ExchangeResult> {
-  // Canvas requires the same redirect_uri at exchange as at authorization
-  // (doc/api/oauth.md, step 3). The QR flow passes none — the official app
-  // omits it there too — and the out-of-band flow replays 'urn:ietf:wg:oauth:2.0:oob'.
-  const payload: Record<string, string> = {
+  // Form-encoded, with the oob redirect always present, the way the Canvas
+  // Android app posts it. Canvas only hands out the mobile OAuth client to a
+  // User-Agent it recognises, so the identity rides along on the exchange too.
+  const body = new URLSearchParams({
     client_id: client.clientId,
     client_secret: client.clientSecret,
     grant_type: 'authorization_code',
     code,
-  };
-  if (redirectUri !== undefined) payload.redirect_uri = redirectUri;
+    redirect_uri: redirectUri,
+  });
   const res = await fetch(`${client.baseUrl}/login/oauth2/token`, {
     method: 'POST',
     signal: requestSignal(),
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(payload),
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      'User-Agent': userAgent,
+    },
+    body,
   });
   if (!res.ok) {
     // The token endpoint can echo the POSTed client_secret/code in its error

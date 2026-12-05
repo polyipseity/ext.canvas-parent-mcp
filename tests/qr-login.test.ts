@@ -6,6 +6,7 @@ import {
   qrLogin,
   mobileUserAgent,
   MOBILE_USER_AGENT,
+  OOB_REDIRECT_URI,
   QrLoginError,
 } from '../src/qr-login.js';
 
@@ -349,7 +350,7 @@ describe('exchangeAuthCode', () => {
     clientSecret: 'mobile-csec',
   };
 
-  it('POSTs JSON to /login/oauth2/token with authorization_code grant', async () => {
+  it('posts form-encoded with the oob redirect and the Canvas identity', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({
         access_token: 'at',
@@ -373,35 +374,55 @@ describe('exchangeAuthCode', () => {
     expect((init as RequestInit).method).toBe('POST');
     expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
     const headers = (init as RequestInit).headers as Record<string, string>;
-    expect(headers['Content-Type']).toBe('application/json');
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
-      client_id: 'mobile-cid',
-      client_secret: 'mobile-csec',
-      grant_type: 'authorization_code',
-      code: 'qrcode123',
-    });
+    expect(headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    expect(headers['User-Agent']).toBe('candroid/8.12.0 (300)');
+    const body = (init as RequestInit).body as URLSearchParams;
+    expect(body).toBeInstanceOf(URLSearchParams);
+    expect(body.get('client_id')).toBe('mobile-cid');
+    expect(body.get('client_secret')).toBe('mobile-csec');
+    expect(body.get('grant_type')).toBe('authorization_code');
+    expect(body.get('code')).toBe('qrcode123');
+    expect(body.get('redirect_uri')).toBe(OOB_REDIRECT_URI);
   });
 
-  it('replays redirect_uri in the body when one is given', async () => {
+  it('pins the oob redirect value the native client registers', () => {
+    expect(OOB_REDIRECT_URI).toBe('urn:ietf:wg:oauth:2.0:oob');
+  });
+
+  it('replays an explicit redirect_uri in the form body', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
       );
-    await exchangeAuthCode(client, 'c', 'urn:ietf:wg:oauth:2.0:oob');
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-    expect(body.redirect_uri).toBe('urn:ietf:wg:oauth:2.0:oob');
+    await exchangeAuthCode(client, 'c', 'https://cms.instructure.com/login/oauth2/auth');
+    const body = (fetchMock.mock.calls[0][1] as RequestInit).body as URLSearchParams;
+    expect(body.get('redirect_uri')).toBe('https://cms.instructure.com/login/oauth2/auth');
   });
 
-  it('omits redirect_uri from the body when none is given', async () => {
+  it('defaults redirect_uri to the oob value when none is given', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
       );
     await exchangeAuthCode(client, 'c');
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-    expect(body).not.toHaveProperty('redirect_uri');
+    const body = (fetchMock.mock.calls[0][1] as RequestInit).body as URLSearchParams;
+    expect(body.get('redirect_uri')).toBe('urn:ietf:wg:oauth:2.0:oob');
+  });
+
+  it('honours an explicit user agent on the token POST', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
+      );
+    await exchangeAuthCode(client, 'c', OOB_REDIRECT_URI, 'candroid/9.0.0 (400)');
+    const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<
+      string,
+      string
+    >;
+    expect(headers['User-Agent']).toBe('candroid/9.0.0 (400)');
   });
 
   it('throws when the response omits a refresh_token', async () => {

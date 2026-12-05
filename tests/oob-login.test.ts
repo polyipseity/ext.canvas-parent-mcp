@@ -140,7 +140,7 @@ describe('finishOobLogin', () => {
     clientSecret: 'mobile-csec',
   };
 
-  it('exchanges the pasted code with the oob redirect uri', async () => {
+  it('exchanges the pasted code form-encoded with the oob redirect uri', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes(TOKENS));
     const result = await finishOobLogin(
       client,
@@ -151,13 +151,11 @@ describe('finishOobLogin', () => {
       refreshToken: 'rt',
       user: { id: '42', name: 'Test User' },
     });
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-    expect(body).toEqual({
-      client_id: 'mobile-cid',
-      client_secret: 'mobile-csec',
-      grant_type: 'authorization_code',
-      code: 'abc',
-      redirect_uri: OOB_REDIRECT_URI,
-    });
+    const body = (fetchMock.mock.calls[0][1] as RequestInit).body as URLSearchParams;
+    expect(body).toBeInstanceOf(URLSearchParams);
+    expect(String(body)).toBe(
+      'client_id=mobile-cid&client_secret=mobile-csec&grant_type=authorization_code' +
+        '&code=abc&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob',
+    );
   });
 });
