@@ -147,7 +147,7 @@ Read the current build from the Play Store listing for `com.instructure.candroid
 
 Works when the QR page isn't enabled on your domain. The official app defines this flow but doesn't use it. Canvas prints the authorization code on screen, and you paste it back.
 
-Use it for a QR this helper refuses as well. A QR that carries only iOS grants, or the URL your browser lands on after a mobile sign-in, both belong here: they carry a `code`, not an Android grant.
+It also covers the URL your browser lands on after a mobile sign-in. That URL carries only a `code`, not an Android grant, so Option A refuses it.
 
 1. Run the helper with your Canvas host and keep the terminal open:
 
