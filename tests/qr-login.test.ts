@@ -1,16 +1,19 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  parseQrLoginUrl,
-  fetchMobileClient,
-  exchangeAuthCode,
-  qrLogin,
-  mobileUserAgent,
   MOBILE_USER_AGENT,
   OOB_REDIRECT_URI,
   QrLoginError,
+  exchangeAuthCode,
+  fetchMobileClient,
+  mobileIdentity,
+  parseQrLoginUrl,
+  qrLogin,
+  type MobileIdentity,
 } from '../src/qr-login.js';
 
 afterEach(() => vi.restoreAllMocks());
+
+const STUDENT: MobileIdentity = { family: 'student', userAgent: MOBILE_USER_AGENT };
 
 const VALID_QR =
   'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android=abc123';
@@ -23,13 +26,52 @@ function jsonRes(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), { status: 200, ...init, headers });
 }
 
+describe('mobileIdentity', () => {
+  it('bundles the student identity and accepts an override', () => {
+    expect(mobileIdentity('student', {})).toEqual({
+      family: 'student',
+      userAgent: 'candroid/8.12.0 (300)',
+    });
+    expect(
+      mobileIdentity('student', { CANVAS_MOBILE_USER_AGENT: 'candroid/9.0.0 (999)' }),
+    ).toEqual({ family: 'student', userAgent: 'candroid/9.0.0 (999)' });
+    expect(MOBILE_USER_AGENT).toBe('candroid/8.12.0 (300)');
+  });
+
+  it('requires an override for the teacher and parent apps', () => {
+    expect(() => mobileIdentity('teacher', {})).toThrow(/CANVAS_MOBILE_USER_AGENT_TEACHER/);
+    expect(() => mobileIdentity('parent', {})).toThrow(/CANVAS_MOBILE_USER_AGENT_PARENT/);
+    expect(
+      mobileIdentity('teacher', {
+        CANVAS_MOBILE_USER_AGENT_TEACHER: 'androidTeacher/1.2.3 (45)',
+      }),
+    ).toEqual({ family: 'teacher', userAgent: 'androidTeacher/1.2.3 (45)' });
+  });
+
+  it('treats a placeholder override as unset', () => {
+    expect(mobileIdentity('student', { CANVAS_MOBILE_USER_AGENT: '${CANVAS_UA}' })).toEqual({
+      family: 'student',
+      userAgent: 'candroid/8.12.0 (300)',
+    });
+  });
+});
+
 describe('parseQrLoginUrl', () => {
   it('extracts domain and code from a canonical QR URL', () => {
     expect(parseQrLoginUrl(VALID_QR)).toEqual({
       ssoHost: 'sso.canvaslms.com',
       domain: 'cms.instructure.com',
       code: 'abc123',
+      family: 'student',
     });
+  });
+
+  it('reports the family of the grant it took', () => {
+    const qr = (params: string): string =>
+      `https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&${params}`;
+    expect(parseQrLoginUrl(qr('code_android=a')).family).toBe('student');
+    expect(parseQrLoginUrl(qr('code_android_teacher=b')).family).toBe('teacher');
+    expect(parseQrLoginUrl(qr('code_android_parent=c')).family).toBe('parent');
   });
 
   it('accepts the beta SSO host', () => {
@@ -126,6 +168,7 @@ describe('parseQrLoginUrl', () => {
       ssoHost: 'sso.canvaslms.com',
       domain: 'canvas.ust.hk',
       code: 'a1',
+      family: 'student',
     });
   });
 
@@ -146,6 +189,7 @@ describe('parseQrLoginUrl', () => {
       ssoHost: 'sso.canvaslms.com',
       domain: 'cms.instructure.com',
       code: 'abc',
+      family: 'student',
     });
   });
 
@@ -175,11 +219,13 @@ describe('fetchMobileClient', () => {
           client_secret: 'mobile-csec',
         }),
       );
-    const client = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
+    const client = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
     expect(client).toEqual({
       baseUrl: 'https://cms.instructure.com',
       clientId: 'mobile-cid',
       clientSecret: 'mobile-csec',
+      family: 'student',
+      userAgent: 'candroid/8.12.0 (300)',
     });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(
@@ -198,64 +244,30 @@ describe('fetchMobileClient', () => {
         client_secret: 'secret',
       }),
     );
-    expect(MOBILE_USER_AGENT).toBe('candroid/8.12.0 (300)');
-    await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toContain('user_agent=candroid%2F8.12.0%20(300)');
+    await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
+    const [, init] = fetchMock.mock.calls[0];
     expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
       'candroid/8.12.0 (300)',
     );
   });
 
-  it('honours CANVAS_MOBILE_USER_AGENT, trimming it first', async () => {
-    process.env.CANVAS_MOBILE_USER_AGENT = '  candroid/9.0.0 (400)  ';
-    try {
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-        jsonRes({
-          authorized: true,
-          base_url: 'https://cms.instructure.com',
-          client_id: 'id',
-          client_secret: 'secret',
-        }),
-      );
-      expect(mobileUserAgent()).toBe('candroid/9.0.0 (400)');
-      await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
-      const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toContain('user_agent=candroid%2F9.0.0%20(400)');
-      expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
-        'candroid/9.0.0 (400)',
-      );
-    } finally {
-      delete process.env.CANVAS_MOBILE_USER_AGENT;
-    }
-  });
-
-  it('falls back to the pinned identity when CANVAS_MOBILE_USER_AGENT is blank', async () => {
-    process.env.CANVAS_MOBILE_USER_AGENT = '   ';
-    try {
-      expect(mobileUserAgent()).toBe(MOBILE_USER_AGENT);
-    } finally {
-      delete process.env.CANVAS_MOBILE_USER_AGENT;
-    }
-  });
-
   it('reports a tenant that disables mobile sign-in', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 2 }));
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /does not allow mobile app sign-in/,
     );
   });
 
   it('reports a rejected mobile user agent', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 3 }));
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /CANVAS_MOBILE_USER_AGENT/,
     );
   });
 
   it('reports an unrecognised mobile_verify result', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 1 }));
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /mobile_verify refused 'cms.instructure.com' \(result 1\)/,
     );
   });
@@ -271,7 +283,7 @@ describe('fetchMobileClient', () => {
       }),
     );
     await expect(
-      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com'),
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
     ).resolves.toMatchObject({ clientId: 'id' });
   });
 
@@ -285,7 +297,7 @@ describe('fetchMobileClient', () => {
       }),
     );
     await expect(
-      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com'),
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
     ).resolves.toMatchObject({ clientId: 'id' });
   });
 
@@ -293,7 +305,7 @@ describe('fetchMobileClient', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({ authorized: false, base_url: null, client_id: null, client_secret: null }),
     );
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /not authorized/i,
     );
   });
@@ -302,7 +314,7 @@ describe('fetchMobileClient', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({ authorized: true, base_url: 'https://cms.instructure.com/' }),
     );
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /client credentials/i,
     );
   });
@@ -311,7 +323,7 @@ describe('fetchMobileClient', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({ authorized: true, client_id: 'a', client_secret: 'b' }),
     );
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /base_url/,
     );
   });
@@ -320,7 +332,7 @@ describe('fetchMobileClient', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('nope', { status: 503, statusText: 'unavailable' }),
     );
-    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT)).rejects.toThrow(
       /503.*nope/,
     );
   });
@@ -331,7 +343,7 @@ describe('fetchMobileClient', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(`upstream error: ${jwt}`, { status: 503, statusText: 'unavailable' }),
     );
-    const err: Error = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com').then(
+    const err: Error = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT).then(
       () => {
         throw new Error('expected rejection');
       },
@@ -351,7 +363,7 @@ describe('fetchMobileClient', () => {
         client_secret: 'b',
       }),
     );
-    const client = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
+    const client = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
     expect(client.baseUrl).toBe('https://cms.instructure.com');
   });
 });
@@ -361,6 +373,8 @@ describe('exchangeAuthCode', () => {
     baseUrl: 'https://cms.instructure.com',
     clientId: 'mobile-cid',
     clientSecret: 'mobile-csec',
+    family: 'student' as const,
+    userAgent: 'candroid/8.12.0 (300)',
   };
 
   it('posts form-encoded with the oob redirect and the Canvas identity', async () => {
@@ -398,6 +412,43 @@ describe('exchangeAuthCode', () => {
     expect(body.get('redirect_uri')).toBe(OOB_REDIRECT_URI);
   });
 
+  it('sends the identity that minted the client to the exchange', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonRes({
+          authorized: true,
+          base_url: 'https://cms.instructure.com',
+          client_id: 'id',
+          client_secret: 'secret',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonRes({ access_token: 'a', refresh_token: 'r', user: { id: '1', name: 'n' } }),
+      );
+    const identity = { family: 'teacher' as const, userAgent: 'androidTeacher/1.2.3 (45)' };
+    const minted = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', identity);
+    expect(minted.userAgent).toBe('androidTeacher/1.2.3 (45)');
+    await exchangeAuthCode(minted, 'code');
+
+    const [verifyUrl, verifyInit] = fetchMock.mock.calls[0];
+    expect(String(verifyUrl)).toContain(
+      'user_agent=' + encodeURIComponent('androidTeacher/1.2.3 (45)'),
+    );
+    expect(((verifyInit as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
+      'androidTeacher/1.2.3 (45)',
+    );
+
+    const [exchangeUrl, exchangeInit] = fetchMock.mock.calls[1];
+    expect(String(exchangeUrl)).toBe('https://cms.instructure.com/login/oauth2/token');
+    expect(
+      ((exchangeInit as RequestInit).headers as Record<string, string>)['User-Agent'],
+    ).toBe('androidTeacher/1.2.3 (45)');
+    const body = (exchangeInit as RequestInit).body as URLSearchParams;
+    expect(body.get('code')).toBe('code');
+    expect(body.get('redirect_uri')).toBe(OOB_REDIRECT_URI);
+  });
+
   it('pins the oob redirect value the native client registers', () => {
     expect(OOB_REDIRECT_URI).toBe('urn:ietf:wg:oauth:2.0:oob');
   });
@@ -424,18 +475,22 @@ describe('exchangeAuthCode', () => {
     expect(body.get('redirect_uri')).toBe('urn:ietf:wg:oauth:2.0:oob');
   });
 
-  it('honours an explicit user agent on the token POST', async () => {
+  it('uses the user agent carried by the client', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         jsonRes({ access_token: 'at', refresh_token: 'rt', user: { id: '1', name: 'x' } }),
       );
-    await exchangeAuthCode(client, 'c', OOB_REDIRECT_URI, 'candroid/9.0.0 (400)');
+    await exchangeAuthCode(
+      { ...client, family: 'teacher', userAgent: 'androidTeacher/9.0.0 (400)' },
+      'c',
+      OOB_REDIRECT_URI,
+    );
     const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<
       string,
       string
     >;
-    expect(headers['User-Agent']).toBe('candroid/9.0.0 (400)');
+    expect(headers['User-Agent']).toBe('androidTeacher/9.0.0 (400)');
   });
 
   it('throws when the response omits a refresh_token', async () => {
@@ -526,14 +581,16 @@ describe('qrLogin orchestrator', () => {
       baseUrl: 'https://cms.instructure.com',
       clientId: 'mobile-cid',
       clientSecret: 'mobile-csec',
+      family: 'student',
+      userAgent: 'candroid/8.12.0 (300)',
       accessToken: 'at',
       refreshToken: 'rt',
       expiresIn: 3600,
       user: { id: '42', name: 'Test User' },
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toContain('mobile_verify.json');
-    expect(fetchMock.mock.calls[1][0]).toContain('/login/oauth2/token');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('mobile_verify.json');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/login/oauth2/token');
   });
 
   it('uses the matching SSO host (beta) when fetching mobile_verify', async () => {

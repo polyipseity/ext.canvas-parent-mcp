@@ -19,6 +19,7 @@ import {
   QrLoginError,
   exchangeAuthCode,
   fetchMobileClient,
+  mobileIdentity,
   normalizeDomain,
   type ExchangeResult,
   type MobileClient,
@@ -109,7 +110,7 @@ export interface OobStart {
  */
 export async function startOobLogin(rawDomain: string): Promise<OobStart> {
   const domain = normalizeDomainInput(rawDomain);
-  const client = await fetchMobileClient(domain, ssoHostFor(domain));
+  const client = await fetchMobileClient(domain, ssoHostFor(domain), mobileIdentity('student'));
   return { domain, client, authUrl: buildOobAuthUrl(client.baseUrl, client.clientId) };
 }
 

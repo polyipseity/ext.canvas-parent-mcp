@@ -124,6 +124,8 @@ describe('startOobLogin', () => {
       baseUrl: 'https://cms.instructure.com',
       clientId: 'mobile-cid',
       clientSecret: 'mobile-csec',
+      family: 'student',
+      userAgent: 'candroid/8.12.0 (300)',
     });
     expect(start.authUrl).toContain('/login/oauth2/auth?');
     expect(fetchMock.mock.calls[0][0]).toBe(
@@ -138,6 +140,8 @@ describe('finishOobLogin', () => {
     baseUrl: 'https://cms.instructure.com',
     clientId: 'mobile-cid',
     clientSecret: 'mobile-csec',
+    family: 'student' as const,
+    userAgent: 'candroid/8.12.0 (300)',
   };
 
   it('exchanges the pasted code form-encoded with the oob redirect uri', async () => {

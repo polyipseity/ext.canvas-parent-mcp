@@ -10,7 +10,7 @@
 // Once we have the refresh_token + client_id + client_secret, the existing CanvasClient
 // OAuth refresh path takes over for ongoing use.
 
-import { truncateErrorMessage } from '@chrischall/mcp-utils';
+import { readEnvVar, truncateErrorMessage } from '@chrischall/mcp-utils';
 import { requestSignal } from './signal.js';
 
 const SSO_HOSTS = ['sso.canvaslms.com', 'sso.beta.canvaslms.com', 'sso.test.canvaslms.com'] as const;
@@ -22,35 +22,23 @@ export class QrLoginError extends Error {
   }
 }
 
-export interface ParsedQr {
-  ssoHost: string;
-  domain: string;
-  code: string;
-}
+export type GrantFamily = 'student' | 'teacher' | 'parent';
 
-export interface ParseOptions {
-  /**
-   * Domain to use when the URL carries an Android grant but no `domain`
-   * parameter. The CLI supplies CANVAS_BASE_URL here. A pasted webview
-   * `<login host>/canvas/login?code=…` URL carries no Android grant; that shape
-   * belongs to the `--oob` paste path, not this parser.
-   */
-  fallbackDomain?: string;
-}
+export const GRANT_BY_FAMILY: Readonly<Record<GrantFamily, string>> = {
+  student: 'code_android',
+  teacher: 'code_android_teacher',
+  parent: 'code_android_parent',
+};
 
-// Both queried by the official client: `code` for Student/Parent/Horizon,
-// `code_ios_teacher` for the Teacher app (GetSSOLogin.codeForApp). Shared with
-// oob-login.ts, which accepts the same params in a pasted URL.
-export const CODE_PARAMS = ['code', 'code_ios_teacher'] as const;
+// A real QR carries all three. Order decides which identity a mixed QR uses,
+// and the student grant is the one this build ships a verified User-Agent for.
+const GRANT_ORDER: readonly { key: string; family: GrantFamily }[] = [
+  { key: 'code_android', family: 'student' },
+  { key: 'code_android_teacher', family: 'teacher' },
+  { key: 'code_android_parent', family: 'parent' },
+];
 
-// Canvas mints one grant per app per platform (canvas-android QRLogin.kt) and a
-// QR carries them all at once. We sign in as the Student Android app, so only
-// its family can be redeemed.
-export const ANDROID_CODE_PARAMS = [
-  'code_android',
-  'code_android_teacher',
-  'code_android_parent',
-] as const;
+export const ANDROID_CODE_PARAMS: readonly string[] = GRANT_ORDER.map((grant) => grant.key);
 
 /**
  * Canvas Student Android identity. Canvas hands the mobile OAuth client only to
@@ -70,19 +58,68 @@ export const ANDROID_CODE_PARAMS = [
  *      (`com.instructure.candroid`), from `aapt dump badging <apk> | head -1`,
  *      or from the release tags of github.com/instructure/canvas-android.
  *   2. Compose "candroid/<versionName> (<versionCode>)".
- *   3. Probe it: `curl -sS "https://sso.canvaslms.com/api/v1/mobile_verify.json
- *      ?domain=canvas.instructure.com&user_agent=<urlencoded UA>"` — result 0
- *      means accepted, result 3 means Canvas rejected the UA.
+ *   3. Probe it: `curl -sS "https://sso.canvaslms.com/api/v1/mobile_verify.json?domain=canvas.instructure.com&user_agent=<urlencoded UA>"` — result 0 means accepted, result 3 means Canvas rejected the UA.
  *   4. Bump this constant, bump the date above, and update the test that pins
  *      it. A user stuck behind a new build can set CANVAS_MOBILE_USER_AGENT
- *      (`mobileUserAgent()` below) without waiting for a release.
+ *      without waiting for a release.
  */
 export const MOBILE_USER_AGENT = 'candroid/8.12.0 (300)';
 
-export function mobileUserAgent(): string {
-  const override = process.env.CANVAS_MOBILE_USER_AGENT?.trim();
-  return override ? override : MOBILE_USER_AGENT;
+// Prefixes come from canvas-android Const.kt (STUDENT_USER_AGENT,
+// TEACHER_USER_AGENT, PARENT_USER_AGENT); the shape is
+// "<prefix>/<version> (<build>)", per Utils.generateUserAgent.
+export const UA_PREFIX: Readonly<Record<GrantFamily, string>> = {
+  student: 'candroid',
+  teacher: 'androidTeacher',
+  parent: 'androidParent',
+};
+
+export const UA_ENV: Readonly<Record<GrantFamily, string>> = {
+  student: 'CANVAS_MOBILE_USER_AGENT',
+  teacher: 'CANVAS_MOBILE_USER_AGENT_TEACHER',
+  parent: 'CANVAS_MOBILE_USER_AGENT_PARENT',
+};
+
+export interface MobileIdentity {
+  readonly family: GrantFamily;
+  readonly userAgent: string;
 }
+
+export function mobileIdentity(
+  family: GrantFamily,
+  env: Record<string, string | undefined> = process.env,
+): MobileIdentity {
+  const override = readEnvVar(UA_ENV[family], { env });
+  if (override) return { family, userAgent: override };
+  if (family === 'student') return { family, userAgent: MOBILE_USER_AGENT };
+  throw new QrLoginError(
+    `The ${family} app's User-Agent is not bundled. Set ${UA_ENV[family]} to ` +
+      `"${UA_PREFIX[family]}/<version> (<build>)", reading both numbers from that app's ` +
+      'store listing, then run the helper again.',
+  );
+}
+
+export interface ParsedQr {
+  readonly ssoHost: string;
+  readonly domain: string;
+  readonly code: string;
+  readonly family: GrantFamily;
+}
+
+export interface ParseOptions {
+  /**
+   * Domain to use when the URL carries an Android grant but no `domain`
+   * parameter. The CLI supplies CANVAS_BASE_URL here. A pasted webview
+   * `<login host>/canvas/login?code=…` URL carries no Android grant; that shape
+   * belongs to the `--oob` paste path, not this parser.
+   */
+  fallbackDomain?: string;
+}
+
+// Both queried by the official client: `code` for Student/Parent/Horizon,
+// `code_ios_teacher` for the Teacher app (GetSSOLogin.codeForApp). Shared with
+// oob-login.ts, which accepts the same params in a pasted URL.
+export const CODE_PARAMS = ['code', 'code_ios_teacher'] as const;
 
 export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): ParsedQr {
   let url: URL;
@@ -112,15 +149,24 @@ export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): Pars
         'domain for a QR URL that carries none)',
     );
   }
-  const code = ANDROID_CODE_PARAMS.map((key) => url.searchParams.get(key)).find(
-    (value): value is string => value !== null && value !== '',
-  );
-  if (!code) {
+  const grant = GRANT_ORDER
+    .map((candidate) => ({
+      family: candidate.family,
+      value: url.searchParams.get(candidate.key),
+    }))
+    .find((candidate) => candidate.value !== null && candidate.value !== '');
+  if (!grant || grant.value === null) {
     throw new QrLoginError(
-      'QR URL has no Android grant (code_android); this helper signs in as the Canvas Android app',
+      `QR URL has no Android grant (${ANDROID_CODE_PARAMS.join(', ')}); ` +
+        'this helper signs in as one of the Canvas Android apps',
     );
   }
-  return { ssoHost: url.hostname, domain: normalizeDomain(domain), code };
+  return {
+    ssoHost: url.hostname,
+    domain: normalizeDomain(domain),
+    code: grant.value,
+    family: grant.family,
+  };
 }
 
 export function normalizeDomain(raw: string): string {
@@ -129,21 +175,23 @@ export function normalizeDomain(raw: string): string {
 }
 
 export interface MobileClient {
-  baseUrl: string;
-  clientId: string;
-  clientSecret: string;
+  readonly baseUrl: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly family: GrantFamily;
+  readonly userAgent: string;
 }
 
 export async function fetchMobileClient(
   domain: string,
   ssoHost: string,
-  userAgent = mobileUserAgent(),
+  identity: MobileIdentity,
 ): Promise<MobileClient> {
   const url =
     `https://${ssoHost}/api/v1/mobile_verify.json?domain=${encodeURIComponent(domain)}` +
-    `&user_agent=${encodeURIComponent(userAgent)}`;
+    `&user_agent=${encodeURIComponent(identity.userAgent)}`;
   const res = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': userAgent },
+    headers: { Accept: 'application/json', 'User-Agent': identity.userAgent },
     signal: requestSignal(),
   });
   if (!res.ok) {
@@ -193,6 +241,8 @@ export async function fetchMobileClient(
     baseUrl: data.base_url.replace(/\/$/, ''),
     clientId: data.client_id,
     clientSecret: data.client_secret,
+    family: identity.family,
+    userAgent: identity.userAgent,
   };
 }
 
@@ -216,7 +266,6 @@ export async function exchangeAuthCode(
   client: MobileClient,
   code: string,
   redirectUri = OOB_REDIRECT_URI,
-  userAgent = mobileUserAgent(),
 ): Promise<ExchangeResult> {
   // Form-encoded, with the oob redirect always present, the way the Canvas
   // Android app posts it. Canvas only hands out the mobile OAuth client to a
@@ -234,7 +283,7 @@ export async function exchangeAuthCode(
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
-      'User-Agent': userAgent,
+      'User-Agent': client.userAgent,
     },
     body,
   });
@@ -279,7 +328,7 @@ function isExpiredCodeExchange(err: unknown): err is QrLoginError {
 
 export async function qrLogin(qrUrl: string, options: ParseOptions = {}): Promise<QrLoginResult> {
   const parsed = parseQrLoginUrl(qrUrl, options);
-  const client = await fetchMobileClient(parsed.domain, parsed.ssoHost);
+  const client = await fetchMobileClient(parsed.domain, parsed.ssoHost, mobileIdentity(parsed.family));
   try {
     const tokens = await exchangeAuthCode(client, parsed.code);
     return { ...client, ...tokens };

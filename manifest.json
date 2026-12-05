@@ -2,7 +2,7 @@
   "dxt_version": "0.1",
   "name": "canvas-parent-mcp",
   "version": "2.3.0",
-  "description": "Canvas LMS (Instructure) MCP — student/observer read access with optional file download. Auth via ContextMint Bridge browser extension, token, OAuth, or username/password.",
+  "description": "Canvas LMS (Instructure) MCP \u2014 student/observer read access with optional file download. Auth via ContextMint Bridge browser extension, token, OAuth, or username/password.",
   "author": {
     "name": "Claude Code (AI)"
   },
@@ -22,6 +22,9 @@
         "CANVAS_CLIENT_ID": "${user_config.canvas_client_id}",
         "CANVAS_CLIENT_SECRET": "${user_config.canvas_client_secret}",
         "CANVAS_REFRESH_TOKEN": "${user_config.canvas_refresh_token}",
+        "CANVAS_MOBILE_USER_AGENT": "${user_config.canvas_mobile_user_agent}",
+        "CANVAS_MOBILE_USER_AGENT_TEACHER": "${user_config.canvas_mobile_user_agent_teacher}",
+        "CANVAS_MOBILE_USER_AGENT_PARENT": "${user_config.canvas_mobile_user_agent_parent}",
         "CANVAS_NAME": "${user_config.canvas_name}",
         "CANVAS_OUTPUT_DIR": "${user_config.canvas_output_dir}",
         "CANVAS_SESSION_CACHE": "${user_config.canvas_session_cache}",
@@ -43,27 +46,27 @@
     "canvas_username": {
       "type": "string",
       "title": "Username / login email (legacy)",
-      "description": "Canvas username (or login email). Pair with the password below for session-scrape auth. Direct Canvas accounts only — no SAML/Google/Microsoft SSO or 2FA. Prefer the ContextMint Bridge browser extension for zero-config sign-in.",
+      "description": "Canvas username (or login email). Pair with the password below for session-scrape auth. Direct Canvas accounts only \u2014 no SAML/Google/Microsoft SSO or 2FA. Prefer the ContextMint Bridge browser extension for zero-config sign-in.",
       "required": false
     },
     "canvas_password": {
       "type": "string",
       "title": "Password (legacy)",
-      "description": "Canvas password. Required only when using username/password session-scrape. Stored locally in the bundle config — keep it private.",
+      "description": "Canvas password. Required only when using username/password session-scrape. Stored locally in the bundle config \u2014 keep it private.",
       "required": false,
       "sensitive": true
     },
     "canvas_token": {
       "type": "string",
       "title": "Personal access token (advanced)",
-      "description": "Canvas personal access token. Generate via Account → Settings → '+ New Access Token'. Most institutions have disabled this for non-admins; prefer username+password if you have direct Canvas auth.",
+      "description": "Canvas personal access token. Generate via Account \u2192 Settings \u2192 '+ New Access Token'. Most institutions have disabled this for non-admins; prefer username+password if you have direct Canvas auth.",
       "required": false,
       "sensitive": true
     },
     "canvas_client_id": {
       "type": "string",
       "title": "OAuth client ID (advanced)",
-      "description": "Canvas Developer Key client ID. Required only if you're using the OAuth refresh-token mode — typically when SSO blocks the username/password flow. Bootstrap via canvas-parent-mcp-qr-login.",
+      "description": "Canvas Developer Key client ID. Required only if you're using the OAuth refresh-token mode \u2014 typically when SSO blocks the username/password flow. Bootstrap via canvas-parent-mcp-qr-login.",
       "required": false
     },
     "canvas_client_secret": {
@@ -79,6 +82,24 @@
       "description": "Canvas OAuth refresh token (bootstrap with canvas-parent-mcp-qr-login). Required only if using OAuth mode.",
       "required": false,
       "sensitive": true
+    },
+    "canvas_mobile_user_agent": {
+      "type": "string",
+      "title": "Student app User-Agent (optional)",
+      "description": "Canvas Student Android User-Agent override (candroid/<version> (<build>)) for the QR/OOB login helper.",
+      "required": false
+    },
+    "canvas_mobile_user_agent_teacher": {
+      "type": "string",
+      "title": "Teacher app User-Agent (optional)",
+      "description": "Canvas Teacher Android User-Agent (androidTeacher/<version> (<build>)). Required to redeem a teacher QR.",
+      "required": false
+    },
+    "canvas_mobile_user_agent_parent": {
+      "type": "string",
+      "title": "Parent app User-Agent (optional)",
+      "description": "Canvas Parent Android User-Agent (androidParent/<version> (<build>)). Required to redeem a parent QR.",
+      "required": false
     },
     "canvas_name": {
       "type": "string",
