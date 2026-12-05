@@ -37,12 +37,18 @@ In the Canvas mobile app: Account → **QR for Login** (or "Pair with
 Observer/QR Login"), scan it with any camera to get the URL it encodes
 (`https://sso.canvaslms.com/canvas/login?domain=...&code_android=...`).
 Exchange it once for OAuth credentials with the helper this same repo ships
-(no MCP server needs to be *running* — it's a one-off CLI). The helper signs
-in as the Canvas Student Android app, which is what an SSO tenant accepts.
-So it needs the QR's Android grant; a URL carrying only `code` (the page your
-browser lands on after signing in) belongs to the `--oob` flag instead. If
-Canvas rejects the bundled User-Agent, set `CANVAS_MOBILE_USER_AGENT` to the
-current `candroid/<version> (<build>)` value.
+(no MCP server needs to be *running* — it's a one-off CLI). The helper
+redeems the Android grant the QR carries: student (`code_android`),
+teacher (`code_android_teacher`), or parent (`code_android_parent`).
+It signs in with that app's identity, which is what an SSO tenant accepts. A
+URL carrying only `code` (the page your browser lands on after signing in)
+belongs to the `--oob` flag instead. For a teacher or parent QR you must
+set `CANVAS_MOBILE_USER_AGENT_TEACHER` or `CANVAS_MOBILE_USER_AGENT_PARENT`
+to that app's `androidTeacher/<version> (<build>)` or
+`androidParent/<version> (<build>)` because those builds are not bundled.
+If Canvas rejects the bundled student User-Agent, set
+`CANVAS_MOBILE_USER_AGENT` to the current `candroid/<version> (<build>)`
+value.
 
 It prints four `NAME=value` lines to stdout
 (`CANVAS_BASE_URL`/`CANVAS_CLIENT_ID`/`CANVAS_CLIENT_SECRET`/`CANVAS_REFRESH_TOKEN`)

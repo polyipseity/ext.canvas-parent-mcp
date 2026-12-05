@@ -130,7 +130,7 @@ Both options sign in as the **Canvas Student Android app**. That identity is why
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems the student one (`code_android`); a teacher- or parent-only QR is a follow-up.
+2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems whichever grant the QR contains — student (`code_android`), teacher (`code_android_teacher`), or parent (`code_android_parent`). The console prints the family it is signing in as so you can verify it matches the QR you scanned.
 3. Run the bundled helper:
 
    ```sh
@@ -141,13 +141,15 @@ Each QR works once and expires after ten minutes. If the exchange fails with `in
 
 Canvas Student build 300 (`candroid/8.12.0 (300)`) is what this helper sends, recorded on 2026-12-05. If Canvas no longer accepts that build, the string is stale, and `mobile_verify result 3` is how Canvas reports it. Set `CANVAS_MOBILE_USER_AGENT` to the current value in the form `candroid/<version> (<build>)`, then run the helper again.
 
+For a teacher or parent QR you must supply that app's User-Agent because only the student build is bundled. Set `CANVAS_MOBILE_USER_AGENT_TEACHER` to `androidTeacher/<version> (<build>)` and `CANVAS_MOBILE_USER_AGENT_PARENT` to `androidParent/<version> (<build>)`, reading both numbers from the respective app's Play Store listing.
+
 Read the current build from the Play Store listing for `com.instructure.candroid`, from `aapt dump badging <apk>`, or from the release tags of [`instructure/canvas-android`](https://github.com/instructure/canvas-android). The `MOBILE_USER_AGENT` docblock in `src/qr-login.ts` lists the steps to confirm and refresh the value. Bumping the constant is a one-line change, plus the recorded date and its test.
 
 #### Option B — browser paste-code (no QR)
 
 Works when the QR page isn't enabled on your domain. The official app defines this flow but doesn't use it. Canvas prints the authorization code on screen, and you paste it back.
 
-It also covers the URL your browser lands on after a mobile sign-in. That URL carries only a `code`, not an Android grant, so Option A refuses it.
+It also covers the URL your browser lands on after a mobile sign-in. That URL carries only a code, so Option A refuses it. The domain then has to come from `CANVAS_BASE_URL`; run `--oob` with your Canvas host and paste the code.
 
 1. Run the helper with your Canvas host and keep the terminal open:
 
