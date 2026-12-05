@@ -12,6 +12,9 @@ async function readStdin(): Promise<string> {
 function readPrompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   return new Promise((resolve) => {
+    // Ctrl-D closes the interface without firing the question callback; an empty
+    // answer then fails as "No authorization code pasted" instead of exiting 0.
+    rl.once('close', () => resolve(''));
     rl.question(question, (answer) => {
       rl.close();
       resolve(answer);

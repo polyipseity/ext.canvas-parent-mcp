@@ -64,6 +64,9 @@ describe('normalizeDomainInput', () => {
   it('rejects a bare single-label host', () => {
     expect(() => normalizeDomainInput('canvas')).toThrow(/host/i);
   });
+  it('rejects a port', () => {
+    expect(() => normalizeDomainInput('cms.instructure.com:8443')).toThrow(/host/i);
+  });
 });
 
 describe('buildOobAuthUrl', () => {

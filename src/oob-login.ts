@@ -41,7 +41,7 @@ export function ssoHostFor(domain: string): string {
   return SSO_HOST;
 }
 
-const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d+)?$/i;
+const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
 
 /** Accepts a bare host or a pasted URL and returns the bare host. */
 export function normalizeDomainInput(raw: string): string {

@@ -137,18 +137,18 @@ export async function exchangeAuthCode(
   // Canvas requires the same redirect_uri at exchange as at authorization
   // (doc/api/oauth.md, step 3). The QR flow passes none — the official app
   // omits it there too — and the out-of-band flow replays 'urn:ietf:wg:oauth:2.0:oob'.
-  const body: Record<string, string> = {
+  const payload: Record<string, string> = {
     client_id: client.clientId,
     client_secret: client.clientSecret,
     grant_type: 'authorization_code',
     code,
   };
-  if (redirectUri !== undefined) body.redirect_uri = redirectUri;
+  if (redirectUri !== undefined) payload.redirect_uri = redirectUri;
   const res = await fetch(`${client.baseUrl}/login/oauth2/token`, {
     method: 'POST',
     signal: requestSignal(),
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     // The token endpoint can echo the POSTed client_secret/code in its error
