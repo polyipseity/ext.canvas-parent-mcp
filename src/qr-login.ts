@@ -108,7 +108,8 @@ export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): Pars
   const domain = rawDomain ?? fallback;
   if (!domain) {
     throw new QrLoginError(
-      "QR URL is missing 'domain' query parameter (set CANVAS_BASE_URL to accept a bare code URL)",
+      "QR URL is missing 'domain' query parameter (CANVAS_BASE_URL supplies the " +
+        'domain for a QR URL that carries none)',
     );
   }
   const code = ANDROID_CODE_PARAMS.map((key) => url.searchParams.get(key)).find(

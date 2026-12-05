@@ -130,7 +130,7 @@ Both options sign in as the **Canvas Student Android app**. That identity is why
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems an Android one (`code_android`, `code_android_teacher` or `code_android_parent`).
+2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems the student one (`code_android`); a teacher- or parent-only QR is a follow-up.
 3. Run the bundled helper:
 
    ```sh

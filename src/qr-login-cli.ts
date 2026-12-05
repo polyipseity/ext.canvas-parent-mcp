@@ -123,9 +123,11 @@ function usage(): string {
     '\n' +
     '--oob works on domains where the QR page is disabled. It mirrors the official\n' +
     "Canvas app: a 'code' in the URL, or an authorization code pasted back. The\n" +
-    'printed URL carries no state and no device spoofing.\n' +
+    'printed URL carries no state and no device parameters; the Android\n' +
+    'User-Agent rides on the HTTP requests instead.\n' +
     '\n' +
-    'Env: CANVAS_BASE_URL (bare host for --oob and for a QR URL without one),\n' +
+    'Env: CANVAS_BASE_URL (domain when a QR URL carries none; --oob takes the\n' +
+    '     same bare host as its argument),\n' +
     '     CANVAS_MOBILE_USER_AGENT (override the "candroid/<version> (<build>)" UA\n' +
     '     when Canvas rejects it with mobile_verify result 3).\n' +
     '\n' +

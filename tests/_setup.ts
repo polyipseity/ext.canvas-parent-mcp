@@ -20,6 +20,10 @@ const CACHE_DIR = mkdtempSync(join(tmpdir(), 'canvas-test-cache-'));
 beforeEach(() => {
   process.env.CANVAS_SESSION_CACHE = 'false';
   process.env.CANVAS_SESSION_FILE = join(CACHE_DIR, 'session.json');
+  delete process.env.CANVAS_MOBILE_USER_AGENT;
+  // An exported override would silently change the pinned mobile identity in
+  // every test that does not set its own. Tests that exercise it set it inside
+  // their own body and remove it again.
 });
 
 afterAll(() => {

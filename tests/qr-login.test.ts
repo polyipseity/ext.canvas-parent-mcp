@@ -110,6 +110,14 @@ describe('parseQrLoginUrl', () => {
     expect(parsed.code).toBe('parent');
   });
 
+  it('prefers the teacher grant over the parent grant when both are present', () => {
+    const parsed = parseQrLoginUrl(
+      'https://sso.canvaslms.com/canvas/login?code_android_parent=parent' +
+        '&code_android_teacher=teacher&domain=cms.instructure.com',
+    );
+    expect(parsed.code).toBe('teacher');
+  });
+
   it('accepts the seven-grant QR shape from a real tenant', () => {
     const url =
       'https://sso.canvaslms.com/canvas/login?code_android=a1&code_ios_teacher=b2&code_android_teacher=c3' +
@@ -124,6 +132,11 @@ describe('parseQrLoginUrl', () => {
   it('names the missing Android grant instead of redeeming an iOS one', () => {
     expect(() =>
       parseQrLoginUrl('https://sso.canvaslms.com/canvas/login?code=ios&domain=cms.instructure.com'),
+    ).toThrow(/code_android/);
+    expect(() =>
+      parseQrLoginUrl(
+        'https://sso.canvaslms.com/canvas/login?code_ios_teacher=ios&domain=cms.instructure.com',
+      ),
     ).toThrow(/code_android/);
   });
 
