@@ -137,11 +137,11 @@ Both options sign in as the **Canvas Student Android app**. That identity is why
    npx canvas-parent-mcp-qr-login "<decoded-qr-url>" >> .env
    ```
 
-A QR works once and expires after ten minutes. A fresh QR that still fails with `invalid_grant` was already opened once; generate a new one and retry.
+Each QR works once and expires after ten minutes. If the exchange fails with `invalid_grant`, the QR was probably already used; generate a new one and retry. A fresh QR that still fails carries a grant this helper cannot spend.
 
-The bundled Android User-Agent is Canvas Student build 300 (`candroid/8.12.0 (300)`), recorded on 2026-12-05. If your Canvas is newer than that date, the string may be stale, and `mobile_verify result 3` is how Canvas reports it. Set `CANVAS_MOBILE_USER_AGENT` to the current value in the form `candroid/<version> (<build>)`, then run the helper again.
+Canvas Student build 300 (`candroid/8.12.0 (300)`) is what this helper sends, recorded on 2026-12-05. If Canvas no longer accepts that build, the string is stale, and `mobile_verify result 3` is how Canvas reports it. Set `CANVAS_MOBILE_USER_AGENT` to the current value in the form `candroid/<version> (<build>)`, then run the helper again.
 
-Read the current build from the Play Store listing for `com.instructure.candroid`, from `aapt dump badging <apk>`, or from the release tags of [`instructure/canvas-android`](https://github.com/instructure/canvas-android). The `MOBILE_USER_AGENT` docblock in `src/qr-login.ts` lists the steps to confirm and refresh the value; bumping the constant is a one-line change plus its test.
+Read the current build from the Play Store listing for `com.instructure.candroid`, from `aapt dump badging <apk>`, or from the release tags of [`instructure/canvas-android`](https://github.com/instructure/canvas-android). The `MOBILE_USER_AGENT` docblock in `src/qr-login.ts` lists the steps to confirm and refresh the value; bumping the constant is a one-line change, plus the recorded date and its test.
 
 #### Option B — browser paste-code (no QR)
 
