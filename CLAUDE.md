@@ -18,7 +18,7 @@ npm run dev          # node --env-file=.env dist/index.js (needs prior build)
 ## Bins
 
 - `canvas-parent-mcp` → `dist/index.js` — the MCP server (stdio).
-- `canvas-parent-mcp-qr-login` → `dist/qr-login-cli.js` — one-off helper that decodes a Canvas mobile-login QR URL and prints OAuth env vars to stdout. Used for SSO accounts that can't use username/password.
+- `canvas-parent-mcp-qr-login` → `dist/qr-login-cli.js` — one-off helper that decodes a Canvas mobile-login QR or runs the QR-free `--oob` paste-code flow, and prints OAuth env vars to stdout. Used for SSO accounts that can't use username/password.
 
 ## Architecture
 
@@ -30,6 +30,7 @@ src/
   client.ts           # CanvasClient: auth+401-retry, pagination, download. Custom error types. Accepts a `refreshSession` browser lift from the fetchproxy path
   session-login.ts    # POSTs /login/canvas form, harvests pseudonym_credentials cookie (legacy path 3)
   qr-login.ts         # Mobile QR → mobile_verify.json → authorization_code exchange → OAuth tokens (bootstraps path 2)
+  oob-login.ts        # Paste-code OAuth bootstrap (mobile_verify → /login/oauth2/auth with urn:ietf:wg:oauth:2.0:oob → token exchange); mirrors the official app's UrnIetfMobileVerifyStrategy
   qr-login-cli.ts     # Thin CLI wrapper around qr-login (printed as env vars)
   signal.ts           # requestSignal(): 30s timeout + the tool call's cancellation, on every outbound fetch (API, download, login, QR, OAuth)
   view.ts             # CV_VIEWS/viewArg/viewResponse — the `view` rung (compact default, full opt-in). compact also reads Canvas HTML bodies as Markdown on the reads that opt in (`{ html: true }`); see its docblocks for the KEEP/DROP reasoning
@@ -264,6 +265,6 @@ write-verification, transport archetypes, testing traps) live in
 - **stdio transport:** server logs to **stderr** only — stdout is reserved for JSON-RPC. `dotenv` is loaded with `quiet: true` for the same reason.
 - **Session-scrape mode requires direct Canvas auth:** if the login page omits `authenticity_token` or redirects to an external IdP, `SessionLoginError` is thrown with a SSO/2FA hint. There is no fallback — use the fetchproxy fallback or OAuth mode instead.
 - **fetchproxy 401s renew, they don't dead-end:** the synthesized SessionAccount has empty username/password, so the client cannot re-mint via the form login — instead `refresh` re-reads the signed-in browser tab and the request replays once. `canReauth()` counts a lift as re-auth capability. Only a lift that itself fails (the user is signed out in the browser too) surfaces `TokenExpiredError('session', …, { browser: true })`, whose message asks the user to sign back into Canvas in the browser — never to check the `CANVAS_USERNAME`/`CANVAS_PASSWORD` they never set. Capturing the cookie once at startup — the pre-fix shape — is what made a 401 terminal and a restart the only cure.
-- **QR login flow:** `parseQrLoginUrl` only accepts `https://sso[.beta|.test].canvaslms.com/canvas/login?domain=...&code=...`. `mobile_verify.json` must return `authorized: true` plus mobile client credentials.
+- **QR login flow:** `parseQrLoginUrl` only accepts `https://sso[.beta|.test].canvaslms.com/canvas/login?domain=...&code=...`. `mobile_verify.json` must return `authorized: true` plus mobile client credentials. It also accepts the app's `code_ios_teacher` param and a bare `<login host>/canvas/login?code=…` URL, with the domain taken from `CANVAS_BASE_URL`. `--oob` covers domains where `/profile/qr_mobile_login` is flag-disabled: `mobile_verify` still goes to the SSO host with `domain` only, the auth URL carries `mobile=1` and no `state`, and the token exchange replays `redirect_uri=urn:ietf:wg:oauth:2.0:oob`. Protocol details follow `instructure/canvas-ios`, not the older third-party scripts.
 - **Bundling:** `dist/bundle.js` is the MCPB / `manifest.json` entry point (single-file via esbuild, with `dotenv` external). `dist/index.js` is the npm/`bin` entry. `npm run build` produces both.
 - **vitest excludes:** `src/index.ts`, `src/qr-login-cli.ts`, and `src/session-login-cli.ts` are excluded from coverage. The last one is currently aspirational (no such file exists) — leave the exclude in until it does or until a coverage failure forces a cleanup.

@@ -101,7 +101,7 @@ Generate via Canvas → Account → Settings → "+ New Access Token". Most inst
 </details>
 
 <details>
-<summary><b>OAuth via mobile QR code</b> — bootstrapped from the mobile-app login flow</summary>
+<summary><b>OAuth via the Canvas mobile client</b> — bootstrapped from the mobile-app login flow</summary>
 
 ```
 CANVAS_BASE_URL=https://cms.instructure.com
@@ -110,7 +110,7 @@ CANVAS_CLIENT_SECRET=...
 CANVAS_REFRESH_TOKEN=...
 ```
 
-If your account uses SSO and you can't use fetchproxy (e.g. headless server), mint OAuth credentials by reusing the Canvas mobile-app QR-login flow — see [Bootstrapping OAuth via the mobile QR code](#bootstrapping-oauth-via-the-mobile-qr-code) below.
+If your account uses SSO and you can't use fetchproxy (e.g. headless server), mint OAuth credentials by reusing the Canvas mobile-app QR-login flow. See [Bootstrapping OAuth for SSO accounts](#bootstrapping-oauth-for-sso-accounts) below.
 </details>
 
 **Precedence when multiple are set:** `CANVAS_TOKEN` > username/password > OAuth > fetchproxy.
@@ -123,21 +123,32 @@ In username/password and OAuth modes the signed-in session is cached between run
 
 Backup and sync tools that run as you can still copy that file. On a shared or backed-up machine, set `CANVAS_SESSION_CACHE=false` to keep the session in memory only (each start then re-authenticates).
 
-### Bootstrapping OAuth via the mobile QR code
+### Bootstrapping OAuth for SSO accounts
 
-If your Canvas admin has disabled personal-access-token creation (some institutions restrict tokens to "the mobile app only") AND your account uses SSO so username/password can't auth, you can mint OAuth credentials by going through the same QR-login flow that the official Canvas mobile apps use:
+#### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader. The result is a URL on `sso.canvaslms.com` like `https://sso.canvaslms.com/canvas/login?domain=...&code=...`.
+2. Decode the QR with any QR reader, or copy the URL your browser lands on after a mobile sign-in. Both carry a one-time `code`.
 3. Run the bundled helper:
 
-   ```
+   ```sh
    npx canvas-parent-mcp-qr-login "<decoded-qr-url>" >> .env
    ```
 
-   It hits Canvas's public `mobile_verify.json` endpoint to fetch the mobile client_id/client_secret, exchanges the QR's one-time code for an access+refresh token pair, and prints `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` / `CANVAS_REFRESH_TOKEN` to stdout. The refresh token is sensitive — treat it like a password.
+#### Option B — browser paste-code (no QR)
 
-This reuses the same SSO + OAuth endpoints the official Canvas Student/Parent apps use; from Canvas's perspective the resulting session looks like a mobile-app session. Use it only against accounts you legitimately control.
+Works when the QR page isn't enabled on your domain. This is the flow the official app defines but doesn't use: Canvas prints the authorization code on screen and you paste it back.
+
+1. Run the helper with your Canvas host and keep the terminal open:
+
+   ```sh
+   npx canvas-parent-mcp-qr-login --oob cms.instructure.com >> .env
+   ```
+
+2. Open the printed URL, sign in, approve access. Canvas shows an authorization code.
+3. Paste the code (or the whole URL from the address bar) into the terminal and press Enter.
+
+Both options call Canvas's public `mobile_verify.json` on the SSO host for the mobile client_id/client_secret. They exchange the code for an access+refresh token pair, then print `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` / `CANVAS_REFRESH_TOKEN` to stdout. The refresh token is sensitive — treat it like a password.
 
 ## Upgrading
 
