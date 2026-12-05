@@ -12,7 +12,7 @@ import {
 afterEach(() => vi.restoreAllMocks());
 
 const VALID_QR =
-  'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code=abc123';
+  'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android=abc123';
 
 function jsonRes(body: unknown, init: ResponseInit = {}) {
   const headers = {
@@ -32,12 +32,14 @@ describe('parseQrLoginUrl', () => {
   });
 
   it('accepts the beta SSO host', () => {
-    const url = 'https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code=c';
+    const url =
+      'https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code_android=c';
     expect(parseQrLoginUrl(url).ssoHost).toBe('sso.beta.canvaslms.com');
   });
 
   it('accepts the test SSO host', () => {
-    const url = 'https://sso.test.canvaslms.com/canvas/login?domain=x.test.instructure.com&code=c';
+    const url =
+      'https://sso.test.canvaslms.com/canvas/login?domain=x.test.instructure.com&code_android=c';
     expect(parseQrLoginUrl(url).ssoHost).toBe('sso.test.canvaslms.com');
   });
 
@@ -70,40 +72,62 @@ describe('parseQrLoginUrl', () => {
     expect(() => parseQrLoginUrl(url)).toThrow(/domain/);
   });
 
-  it('throws when code is missing', () => {
+  it('throws when the Android grant is missing', () => {
     const url = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com';
-    expect(() => parseQrLoginUrl(url)).toThrow(/code/);
+    expect(() => parseQrLoginUrl(url)).toThrow(/code_android/);
   });
 
-  it('throws when code is empty', () => {
-    const url = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code=';
-    expect(() => parseQrLoginUrl(url)).toThrow(/code/);
+  it('throws when the Android grant is empty', () => {
+    const url = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android=';
+    expect(() => parseQrLoginUrl(url)).toThrow(/code_android/);
   });
 
   it('strips a trailing slash and protocol from domain if present', () => {
-    const url = 'https://sso.canvaslms.com/canvas/login?domain=https://cms.instructure.com/&code=x';
+    const url =
+      'https://sso.canvaslms.com/canvas/login?domain=https://cms.instructure.com/&code_android=x';
     expect(parseQrLoginUrl(url).domain).toBe('cms.instructure.com');
   });
 
-  it('accepts the teacher app code parameter', () => {
+  it('prefers the Android student grant', () => {
+    const parsed = parseQrLoginUrl(
+      'https://sso.canvaslms.com/canvas/login?code=ios&code_android=android&domain=cms.instructure.com',
+    );
+    expect(parsed.code).toBe('android');
+  });
+
+  it('falls back to the Android teacher grant', () => {
+    const parsed = parseQrLoginUrl(
+      'https://sso.canvaslms.com/canvas/login?code_android_teacher=teacher&domain=cms.instructure.com',
+    );
+    expect(parsed.code).toBe('teacher');
+  });
+
+  it('falls back to the Android parent grant', () => {
+    const parsed = parseQrLoginUrl(
+      'https://sso.canvaslms.com/canvas/login?code_android_parent=parent&domain=cms.instructure.com',
+    );
+    expect(parsed.code).toBe('parent');
+  });
+
+  it('accepts the seven-grant QR shape from a real tenant', () => {
     const url =
-      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_ios_teacher=abc';
-    expect(parseQrLoginUrl(url).code).toBe('abc');
+      'https://sso.canvaslms.com/canvas/login?code_android=a1&code_ios_teacher=b2&code_android_teacher=c3' +
+      '&code_ios_parent=d4&code_android_parent=e5&code_ios_career=f6&code=g7&domain=canvas.ust.hk';
+    expect(parseQrLoginUrl(url)).toEqual({
+      ssoHost: 'sso.canvaslms.com',
+      domain: 'canvas.ust.hk',
+      code: 'a1',
+    });
   });
 
-  it('prefers code over code_ios_teacher when both are present', () => {
-    const url =
-      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code=plain&code_ios_teacher=teacher';
-    expect(parseQrLoginUrl(url).code).toBe('plain');
+  it('names the missing Android grant instead of redeeming an iOS one', () => {
+    expect(() =>
+      parseQrLoginUrl('https://sso.canvaslms.com/canvas/login?code=ios&domain=cms.instructure.com'),
+    ).toThrow(/code_android/);
   });
 
-  it('ignores an empty code_ios_teacher', () => {
-    const url = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_ios_teacher=';
-    expect(() => parseQrLoginUrl(url)).toThrow(/code/);
-  });
-
-  it('accepts the webview redirect URL when a fallback domain is supplied', () => {
-    const url = 'https://sso.canvaslms.com/canvas/login?code=abc';
+  it('accepts a grant URL when a fallback domain is supplied', () => {
+    const url = 'https://sso.canvaslms.com/canvas/login?code_android=abc';
     expect(parseQrLoginUrl(url, { fallbackDomain: 'https://cms.instructure.com/' })).toEqual({
       ssoHost: 'sso.canvaslms.com',
       domain: 'cms.instructure.com',
@@ -111,14 +135,14 @@ describe('parseQrLoginUrl', () => {
     });
   });
 
-  it('names CANVAS_BASE_URL when a bare code URL has no fallback', () => {
-    expect(() => parseQrLoginUrl('https://sso.canvaslms.com/canvas/login?code=abc')).toThrow(
-      /CANVAS_BASE_URL/,
-    );
+  it('names CANVAS_BASE_URL when a grant URL has no fallback', () => {
+    expect(() =>
+      parseQrLoginUrl('https://sso.canvaslms.com/canvas/login?code_android=abc'),
+    ).toThrow(/CANVAS_BASE_URL/);
   });
 
   it('still prefers the domain parameter over the fallback', () => {
-    const url = 'https://sso.canvaslms.com/canvas/login?domain=x.instructure.com&code=abc';
+    const url = 'https://sso.canvaslms.com/canvas/login?domain=x.instructure.com&code_android=abc';
     expect(parseQrLoginUrl(url, { fallbackDomain: 'cms.instructure.com' }).domain).toBe(
       'x.instructure.com',
     );
@@ -498,7 +522,9 @@ describe('qrLogin orchestrator', () => {
         }),
       );
 
-    await qrLogin('https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code=c');
+    await qrLogin(
+      'https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code_android=c',
+    );
     expect(fetchMock.mock.calls[0][0]).toContain('sso.beta.canvaslms.com');
   });
 

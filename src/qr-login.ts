@@ -1,7 +1,7 @@
 // Canvas mobile QR login flow — mirrors the canvas-ios reference implementation
 // (Core/Core/Features/Login/{MobileVerify,APIOAuth,GetSSOLogin}.swift).
 //
-// 1. The QR encodes:    https://sso.canvaslms.com/canvas/login?domain=<host>&code=<one-time>
+// 1. The QR encodes:    https://sso.canvaslms.com/canvas/login?domain=<host>&code_android=<one-time>
 // 2. mobile_verify.json hands out the mobile client_id/client_secret for that domain.
 // 3. POST /login/oauth2/token (authorization_code grant) trades the code for access+refresh tokens.
 //
@@ -28,10 +28,10 @@ export interface ParsedQr {
 
 export interface ParseOptions {
   /**
-   * Domain to use when the URL carries a code but no `domain` parameter — the
-   * official app's default webview strategy ends on
-   * `<login host>/canvas/login?code=…` (MobileVerify.swift), so a user can paste
-   * that URL instead of a QR. The CLI supplies CANVAS_BASE_URL here.
+   * Domain to use when the URL carries an Android grant but no `domain`
+   * parameter. The CLI supplies CANVAS_BASE_URL here. A pasted webview
+   * `<login host>/canvas/login?code=…` URL carries no Android grant; that shape
+   * belongs to the `--oob` paste path, not this parser.
    */
   fallbackDomain?: string;
 }
@@ -40,6 +40,15 @@ export interface ParseOptions {
 // `code_ios_teacher` for the Teacher app (GetSSOLogin.codeForApp). Shared with
 // oob-login.ts, which accepts the same params in a pasted URL.
 export const CODE_PARAMS = ['code', 'code_ios_teacher'] as const;
+
+// Canvas mints one grant per app per platform (canvas-android QRLogin.kt) and a
+// QR carries them all at once. We sign in as the Student Android app, so only
+// its family can be redeemed.
+export const ANDROID_CODE_PARAMS = [
+  'code_android',
+  'code_android_teacher',
+  'code_android_parent',
+] as const;
 
 /**
  * Canvas Student Android identity. Canvas hands the mobile OAuth client only to
@@ -100,10 +109,14 @@ export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): Pars
       "QR URL is missing 'domain' query parameter (set CANVAS_BASE_URL to accept a bare code URL)",
     );
   }
-  const code = CODE_PARAMS.map((key) => url.searchParams.get(key)).find(
+  const code = ANDROID_CODE_PARAMS.map((key) => url.searchParams.get(key)).find(
     (value): value is string => value !== null && value !== '',
   );
-  if (!code) throw new QrLoginError("QR URL is missing 'code' query parameter");
+  if (!code) {
+    throw new QrLoginError(
+      'QR URL has no Android grant (code_android); this helper signs in as the Canvas Android app',
+    );
+  }
   return { ssoHost: url.hostname, domain: normalizeDomain(domain), code };
 }
 
