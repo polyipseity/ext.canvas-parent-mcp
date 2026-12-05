@@ -46,7 +46,7 @@ vars and this step can't be skipped:
 
 ```sh
 eval "$(npx canvas-parent-mcp-qr-login "<qr-url>" | sed 's/^/export /')"
-eval "$(npx canvas-parent-mcp-qr-login --oob "$CANVAS_DOMAIN" | sed 's/^/export /')"
+eval "$(npx canvas-parent-mcp-qr-login --oob "$CANVAS_BASE_URL" | sed 's/^/export /')"
 ```
 
 Then mint (and later re-mint) a short-lived access token from the refresh
