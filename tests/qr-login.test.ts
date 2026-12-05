@@ -4,6 +4,8 @@ import {
   fetchMobileClient,
   exchangeAuthCode,
   qrLogin,
+  mobileUserAgent,
+  MOBILE_USER_AGENT,
   QrLoginError,
 } from '../src/qr-login.js';
 
@@ -143,9 +145,110 @@ describe('fetchMobileClient', () => {
     });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(
-      'https://sso.canvaslms.com/api/v1/mobile_verify.json?domain=cms.instructure.com',
+      'https://sso.canvaslms.com/api/v1/mobile_verify.json?domain=cms.instructure.com' +
+        '&user_agent=candroid%2F8.12.0%20(300)',
     );
     expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('pins the Canvas Student identity and sends it as the User-Agent header', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({
+        authorized: true,
+        base_url: 'https://cms.instructure.com',
+        client_id: 'id',
+        client_secret: 'secret',
+      }),
+    );
+    expect(MOBILE_USER_AGENT).toBe('candroid/8.12.0 (300)');
+    await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain('user_agent=candroid%2F8.12.0%20(300)');
+    expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
+      'candroid/8.12.0 (300)',
+    );
+  });
+
+  it('honours CANVAS_MOBILE_USER_AGENT, trimming it first', async () => {
+    process.env.CANVAS_MOBILE_USER_AGENT = '  candroid/9.0.0 (400)  ';
+    try {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        jsonRes({
+          authorized: true,
+          base_url: 'https://cms.instructure.com',
+          client_id: 'id',
+          client_secret: 'secret',
+        }),
+      );
+      expect(mobileUserAgent()).toBe('candroid/9.0.0 (400)');
+      await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com');
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toContain('user_agent=candroid%2F9.0.0%20(400)');
+      expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
+        'candroid/9.0.0 (400)',
+      );
+    } finally {
+      delete process.env.CANVAS_MOBILE_USER_AGENT;
+    }
+  });
+
+  it('falls back to the pinned identity when CANVAS_MOBILE_USER_AGENT is blank', async () => {
+    process.env.CANVAS_MOBILE_USER_AGENT = '   ';
+    try {
+      expect(mobileUserAgent()).toBe(MOBILE_USER_AGENT);
+    } finally {
+      delete process.env.CANVAS_MOBILE_USER_AGENT;
+    }
+  });
+
+  it('reports a tenant that disables mobile sign-in', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 2 }));
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+      /does not allow mobile app sign-in/,
+    );
+  });
+
+  it('reports a rejected mobile user agent', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 3 }));
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+      /CANVAS_MOBILE_USER_AGENT/,
+    );
+  });
+
+  it('reports an unrecognised mobile_verify result', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes({ authorized: false, result: 1 }));
+    await expect(fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com')).rejects.toThrow(
+      /mobile_verify refused 'cms.instructure.com' \(result 1\)/,
+    );
+  });
+
+  it('accepts an explicit result of 0', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({
+        authorized: true,
+        result: 0,
+        base_url: 'https://cms.instructure.com',
+        client_id: 'id',
+        client_secret: 'secret',
+      }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com'),
+    ).resolves.toMatchObject({ clientId: 'id' });
+  });
+
+  it('treats a response with no result key as authorized', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({
+        authorized: true,
+        base_url: 'https://cms.instructure.com',
+        client_id: 'id',
+        client_secret: 'secret',
+      }),
+    );
+    await expect(
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com'),
+    ).resolves.toMatchObject({ clientId: 'id' });
   });
 
   it('throws when authorized is false', async () => {

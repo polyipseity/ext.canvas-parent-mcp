@@ -127,7 +127,8 @@ describe('startOobLogin', () => {
     });
     expect(start.authUrl).toContain('/login/oauth2/auth?');
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://sso.canvaslms.com/api/v1/mobile_verify.json?domain=cms.instructure.com',
+      'https://sso.canvaslms.com/api/v1/mobile_verify.json?domain=cms.instructure.com' +
+        '&user_agent=candroid%2F8.12.0%20(300)',
     );
   });
 });

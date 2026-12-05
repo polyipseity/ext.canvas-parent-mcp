@@ -41,6 +41,38 @@ export interface ParseOptions {
 // oob-login.ts, which accepts the same params in a pasted URL.
 export const CODE_PARAMS = ['code', 'code_ios_teacher'] as const;
 
+/**
+ * Canvas Student Android identity. Canvas hands the mobile OAuth client only to
+ * a User-Agent it recognises, so this string is protocol, not cosmetics.
+ *
+ * Format: "<prefix>/<versionName> (<versionCode>)"; the student app's prefix is
+ * `candroid` (canvas-android `Const.STUDENT_USER_AGENT`). The teacher and parent
+ * apps send `androidTeacher` and `androidParent` instead.
+ *
+ * Current value: student 8.12.0, build 300 — established 2026-12-05 from traffic
+ * captured by github.com/aiham4/canvas-cli-nix against Canvas Student 8.12.0.
+ * Re-probe with step 3 (below) before trusting it; a result of 3 means this
+ * value is stale.
+ *
+ * How to refresh:
+ *   1. Read the current versionName/versionCode from the Play Store listing
+ *      (`com.instructure.candroid`), from `aapt dump badging <apk> | head -1`,
+ *      or from the release tags of github.com/instructure/canvas-android.
+ *   2. Compose "candroid/<versionName> (<versionCode>)".
+ *   3. Probe it: `curl -sS "https://sso.canvaslms.com/api/v1/mobile_verify.json
+ *      ?domain=canvas.instructure.com&user_agent=<urlencoded UA>"` — result 0
+ *      means accepted, result 3 means Canvas rejected the UA.
+ *   4. Bump this constant, bump the date above, and update the test that pins
+ *      it. A user stuck behind a new build can set CANVAS_MOBILE_USER_AGENT
+ *      (`mobileUserAgent()` below) without waiting for a release.
+ */
+export const MOBILE_USER_AGENT = 'candroid/8.12.0 (300)';
+
+export function mobileUserAgent(): string {
+  const override = process.env.CANVAS_MOBILE_USER_AGENT?.trim();
+  return override ? override : MOBILE_USER_AGENT;
+}
+
 export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): ParsedQr {
   let url: URL;
   try {
@@ -86,9 +118,18 @@ export interface MobileClient {
   clientSecret: string;
 }
 
-export async function fetchMobileClient(domain: string, ssoHost: string): Promise<MobileClient> {
-  const url = `https://${ssoHost}/api/v1/mobile_verify.json?domain=${encodeURIComponent(domain)}`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: requestSignal() });
+export async function fetchMobileClient(
+  domain: string,
+  ssoHost: string,
+  userAgent = mobileUserAgent(),
+): Promise<MobileClient> {
+  const url =
+    `https://${ssoHost}/api/v1/mobile_verify.json?domain=${encodeURIComponent(domain)}` +
+    `&user_agent=${encodeURIComponent(userAgent)}`;
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': userAgent },
+    signal: requestSignal(),
+  });
   if (!res.ok) {
     // Fleet-shared sanitizer: redacts Bearer tokens/JWTs FIRST, then truncates,
     // so upstream error bodies can't leak secrets into the thrown message.
@@ -97,10 +138,27 @@ export async function fetchMobileClient(domain: string, ssoHost: string): Promis
   }
   const data = (await res.json()) as {
     authorized?: boolean;
+    result?: number;
     base_url?: string;
     client_id?: string;
     client_secret?: string;
   };
+  if (data.result === 2) {
+    throw new QrLoginError(
+      `'${domain}' does not allow mobile app sign-in (mobile_verify result 2). ` +
+        'Use a personal access token or the browser sessions mode instead.',
+    );
+  }
+  if (data.result === 3) {
+    throw new QrLoginError(
+      `Canvas rejected the mobile User-Agent (mobile_verify result 3). ` +
+        'Set CANVAS_MOBILE_USER_AGENT to the current Canvas Student app value, ' +
+        'e.g. "candroid/<version> (<build>)".',
+    );
+  }
+  if (data.result !== undefined && data.result !== 0) {
+    throw new QrLoginError(`mobile_verify refused '${domain}' (result ${data.result}).`);
+  }
   if (data.authorized !== true) {
     throw new QrLoginError(
       `mobile_verify returned not authorized for domain '${domain}'. ` +
