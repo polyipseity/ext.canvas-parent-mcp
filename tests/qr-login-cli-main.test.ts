@@ -144,6 +144,19 @@ describe('run (full coverage)', () => {
     );
   });
 
+  it('passes the fallback domain and the selected family together', async () => {
+    const { io, qrLogin } = sink();
+    qrLogin.mockResolvedValue(qrResult);
+    vi.stubEnv('CANVAS_BASE_URL', 'https://cms.instructure.com/');
+    await expect(
+      run(['https://sso.canvaslms.com/canvas/login?code_android_teacher=x', '--family', 'teacher'], io),
+    ).resolves.toBe(0);
+    expect(qrLogin).toHaveBeenCalledWith(
+      'https://sso.canvaslms.com/canvas/login?code_android_teacher=x',
+      { fallbackDomain: 'cms.instructure.com', family: 'teacher' },
+    );
+  });
+
   it('ignores an unusable CANVAS_BASE_URL fallback', async () => {
     const { io, qrLogin } = sink();
     qrLogin.mockResolvedValue(qrResult);
