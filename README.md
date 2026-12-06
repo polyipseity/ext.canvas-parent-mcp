@@ -130,7 +130,7 @@ Both options sign in as the **Canvas Student Android app**. That identity is why
 #### Option A — mobile QR code
 
 1. In Canvas web, open **Account → QR for Mobile Login** — Canvas shows a QR that's valid for 10 minutes.
-2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems whichever grant the QR contains — student (`code_android`), teacher (`code_android_teacher`), or parent (`code_android_parent`). The console prints the family it is signing in as so you can verify it matches the QR you scanned.
+2. Decode the QR with any QR reader. It carries one grant per Canvas app, and the helper redeems whichever grant the QR contains: student (`code_android`), teacher (`code_android_teacher`), or parent (`code_android_parent`). A mixed QR defaults to the student grant; pass `--family teacher` or `--family parent` to redeem a different one.
 3. Run the bundled helper:
 
    ```sh
@@ -150,6 +150,8 @@ Read the current build from the Play Store listing for `com.instructure.candroid
 Works when the QR page isn't enabled on your domain. The official app defines this flow but doesn't use it. Canvas prints the authorization code on screen, and you paste it back.
 
 It also covers the URL your browser lands on after a mobile sign-in. That URL carries only a code, so Option A refuses it. The domain then has to come from `CANVAS_BASE_URL`; run `--oob` with your Canvas host and paste the code.
+
+There is no QR to read a family from, so `--oob` uses the student identity unless you pass `--family teacher` or `--family parent`, each of which needs that app's User-Agent env var.
 
 1. Run the helper with your Canvas host and keep the terminal open:
 

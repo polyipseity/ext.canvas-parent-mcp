@@ -48,7 +48,8 @@ to that app's `androidTeacher/<version> (<build>)` or
 `androidParent/<version> (<build>)` because those builds are not bundled.
 If Canvas rejects the bundled student User-Agent, set
 `CANVAS_MOBILE_USER_AGENT` to the current `candroid/<version> (<build>)`
-value.
+value. Pass `--family teacher` or `--family parent` to sign in as that app, on a
+QR or with `--oob`.
 
 It prints four `NAME=value` lines to stdout
 (`CANVAS_BASE_URL`/`CANVAS_CLIENT_ID`/`CANVAS_CLIENT_SECRET`/`CANVAS_REFRESH_TOKEN`)
