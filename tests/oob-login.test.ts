@@ -126,6 +126,10 @@ describe('startOobLogin', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain(
       `user_agent=${encodeURIComponent(MOBILE_USER_AGENT)}`,
     );
+    const [, init] = fetchMock.mock.calls[0];
+    expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
+      MOBILE_USER_AGENT,
+    );
   });
 
   it('signs in as the family it is given', async () => {

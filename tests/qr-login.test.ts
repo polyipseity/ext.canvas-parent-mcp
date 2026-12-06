@@ -256,7 +256,7 @@ describe('fetchMobileClient', () => {
     expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('pins the Canvas Student identity and sends it as the User-Agent header', async () => {
+  it('pins the Canvas Student identity in the query, the User-Agent header and the client', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonRes({
         authorized: true,
@@ -265,11 +265,13 @@ describe('fetchMobileClient', () => {
         client_secret: 'secret',
       }),
     );
-    await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
-    const [, init] = fetchMock.mock.calls[0];
+    const client = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('user_agent=candroid%2F8.12.0%20(300)');
     expect(((init as RequestInit).headers as Record<string, string>)['User-Agent']).toBe(
       'candroid/8.12.0 (300)',
     );
+    expect(client).toMatchObject({ family: 'student', userAgent: 'candroid/8.12.0 (300)' });
   });
 
   it('reports a tenant that disables mobile sign-in', async () => {
@@ -420,22 +422,31 @@ describe('fetchMobileClient', () => {
     ).rejects.toThrow(/unexpected result type: boolean/);
   });
 
-  it('adds the User-Agent hint to a 401 or 403 refusal', async () => {
+  it('names the status, the family env var and the redacted body on 403', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('blocked', { status: 403, statusText: 'Forbidden' }),
+      new Response('blocked by waf', { status: 403, statusText: 'Forbidden' }),
     );
-    await expect(
-      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
-    ).rejects.toThrow(/CANVAS_MOBILE_USER_AGENT/);
+    const err: Error = await fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT).then(
+      () => {
+        throw new Error('expected rejection');
+      },
+      (e: Error) => e,
+    );
+    expect(err.message).toMatch(/403 Forbidden/);
+    expect(err.message).toMatch(/CANVAS_MOBILE_USER_AGENT is the first thing to check/);
+    expect(err.message).toMatch(/blocked by waf/);
   });
 
-  it('adds the User-Agent hint to a 401 refusal', async () => {
+  it('names the teacher env var for a teacher identity on 401', async () => {
+    const teacher = mobileIdentity('teacher', {
+      CANVAS_MOBILE_USER_AGENT_TEACHER: 'androidTeacher/1.2.3 (45)',
+    });
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('denied', { status: 401, statusText: 'Unauthorized' }),
     );
     await expect(
-      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', STUDENT),
-    ).rejects.toThrow(/CANVAS_MOBILE_USER_AGENT/);
+      fetchMobileClient('cms.instructure.com', 'sso.canvaslms.com', teacher),
+    ).rejects.toThrow(/CANVAS_MOBILE_USER_AGENT_TEACHER is the first thing to check/);
   });
 
   it('throws when authorized is false', async () => {
