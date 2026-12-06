@@ -74,6 +74,27 @@ describe('parseQrLoginUrl', () => {
     expect(parseQrLoginUrl(qr('code_android_parent=c')).family).toBe('parent');
   });
 
+  it('redeems the grant the caller names when the QR carries several', () => {
+    const qr =
+      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com' +
+      '&code_android=a&code_android_teacher=b&code_android_parent=c';
+    expect(parseQrLoginUrl(qr).family).toBe('student');
+    expect(parseQrLoginUrl(qr, { family: 'student' }).code).toBe('a');
+    expect(parseQrLoginUrl(qr, { family: 'teacher' }).code).toBe('b');
+    expect(parseQrLoginUrl(qr, { family: 'parent' }).code).toBe('c');
+  });
+
+  it('names the requested family when the QR carries only another grant', () => {
+    const qr =
+      'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android=a';
+    expect(() => parseQrLoginUrl(qr, { family: 'teacher' })).toThrow(
+      /no teacher grant \(code_android_teacher\)/,
+    );
+    expect(() => parseQrLoginUrl(qr, { family: 'parent' })).toThrow(
+      /no parent grant \(code_android_parent\)/,
+    );
+  });
+
   it('accepts the beta SSO host', () => {
     const url =
       'https://sso.beta.canvaslms.com/canvas/login?domain=x.beta.instructure.com&code_android=c';

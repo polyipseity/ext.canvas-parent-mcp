@@ -182,7 +182,7 @@ describe('run (full coverage)', () => {
       user: { id: '1', name: 'n' },
     });
     await expect(run(['--oob', 'cms.instructure.com'], io)).resolves.toBe(0);
-    expect(startOobLogin).toHaveBeenCalledWith('cms.instructure.com');
+    expect(startOobLogin).toHaveBeenCalledWith('cms.instructure.com', 'student');
     expect(readPrompt).toHaveBeenCalledWith('Paste the authorization code: ');
     expect(finishOobLogin).toHaveBeenCalledWith(
       {
@@ -224,6 +224,7 @@ describe('run (full coverage)', () => {
       user: { id: '1', name: 'n' },
     });
     await expect(run(['--oob', 'cms.instructure.com'], io)).resolves.toBe(0);
+    expect(startOobLogin).toHaveBeenCalledWith('cms.instructure.com', 'student');
     expect(readStdin).toHaveBeenCalledOnce();
     expect(out.length).toBe(4);
   });
@@ -242,5 +243,52 @@ describe('run (full coverage)', () => {
     await expect(run(['--oob', 'cms.instructure.com'], io)).resolves.toBe(1);
     expect(out).toEqual([]);
     expect(err.join('')).toContain('OAuth login failed: network down');
+  });
+
+  it('passes --family to the oob flow', async () => {
+    const { io, startOobLogin, finishOobLogin } = sink();
+    io.isTty = true;
+    startOobLogin.mockResolvedValue({
+      domain: 'cms.instructure.com',
+      client: {
+        baseUrl: 'https://cms.instructure.com',
+        clientId: 'i',
+        clientSecret: 's',
+        family: 'teacher',
+        userAgent: 'androidTeacher/1.2.3 (45)',
+      },
+      authUrl: 'https://cms.instructure.com/login/oauth2/auth?x=1',
+    });
+    finishOobLogin.mockResolvedValue({
+      accessToken: 'a',
+      refreshToken: 'r',
+      user: { id: '1', name: 'n' },
+    });
+    await expect(run(['--oob', 'cms.instructure.com', '--family', 'teacher'], io)).resolves.toBe(0);
+    expect(startOobLogin).toHaveBeenCalledWith('cms.instructure.com', 'teacher');
+  });
+
+  it('passes --family to the QR path', async () => {
+    const { io, qrLogin } = sink();
+    vi.stubEnv('CANVAS_BASE_URL', undefined);
+    qrLogin.mockResolvedValue(qrResult);
+    const qr = 'https://sso.canvaslms.com/canvas/login?domain=cms.instructure.com&code_android_parent=x';
+    await expect(run([qr, '--family', 'parent'], io)).resolves.toBe(0);
+    expect(qrLogin).toHaveBeenCalledWith(qr, { family: 'parent' });
+  });
+
+  it('rejects an unknown --family with usage and exit 2', async () => {
+    const { out, err, io } = sink();
+    await expect(run(['--oob', 'cms.instructure.com', '--family', 'guardian'], io)).resolves.toBe(2);
+    expect(out).toEqual([]);
+    expect(err.join('')).toContain("Unknown --family 'guardian'");
+    expect(err.join('')).toContain('student, teacher, parent');
+  });
+
+  it('rejects --family with no value', async () => {
+    const { out, err, io } = sink();
+    await expect(run(['--oob', 'cms.instructure.com', '--family'], io)).resolves.toBe(2);
+    expect(out).toEqual([]);
+    expect(err.join('')).toContain('--family needs a value');
   });
 });

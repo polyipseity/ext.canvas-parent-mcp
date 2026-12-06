@@ -128,6 +128,22 @@ describe('startOobLogin', () => {
     );
   });
 
+  it('signs in as the family it is given', async () => {
+    vi.stubEnv('CANVAS_MOBILE_USER_AGENT_TEACHER', 'androidTeacher/1.2.3 (45)');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonRes({ authorized: true, base_url: 'https://cms.instructure.com', client_id: 'id', client_secret: 'secret' }),
+    );
+    const start = await startOobLogin('cms.instructure.com', 'teacher');
+    expect(start.client.family).toBe('teacher');
+    expect(start.client.userAgent).toBe('androidTeacher/1.2.3 (45)');
+  });
+
+  it('refuses a family whose User-Agent is not bundled', async () => {
+    await expect(startOobLogin('cms.instructure.com', 'parent')).rejects.toThrow(
+      /CANVAS_MOBILE_USER_AGENT_PARENT/,
+    );
+  });
+
   it('fetches the mobile client from the sso host and returns the auth url', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonRes(VERIFY));
     const start = await startOobLogin('https://cms.instructure.com/');

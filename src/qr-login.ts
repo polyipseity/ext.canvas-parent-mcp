@@ -114,6 +114,11 @@ export interface ParseOptions {
    * belongs to the `--oob` paste path, not this parser.
    */
   fallbackDomain?: string;
+  /**
+   * Redeem this app's grant even when the QR carries several. A real QR carries
+   * all three, so without this the first entry in GRANT_ORDER (student) wins.
+   */
+  family?: GrantFamily;
 }
 
 // Both queried by the official client: `code` for Student/Parent/Horizon,
@@ -149,13 +154,20 @@ export function parseQrLoginUrl(qrUrl: string, options: ParseOptions = {}): Pars
         'domain for a QR URL that carries none)',
     );
   }
-  const grant = GRANT_ORDER
+  const wanted = options.family;
+  const grant = GRANT_ORDER.filter((candidate) => wanted === undefined || candidate.family === wanted)
     .map((candidate) => ({
       family: candidate.family,
       value: url.searchParams.get(candidate.key),
     }))
     .find((candidate) => candidate.value !== null && candidate.value !== '');
   if (!grant || grant.value === null) {
+    if (wanted !== undefined) {
+      throw new QrLoginError(
+        `QR URL has no ${wanted} grant (${GRANT_BY_FAMILY[wanted]}); it carries another ` +
+          'Canvas app\'s grant. Drop --family to redeem whichever grant it has.',
+      );
+    }
     throw new QrLoginError(
       `QR URL has no Android grant (${ANDROID_CODE_PARAMS.join(', ')}); ` +
         'this helper signs in as one of the Canvas Android apps',

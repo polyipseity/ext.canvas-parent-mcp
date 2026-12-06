@@ -1,14 +1,14 @@
 import { QrLoginError, type QrLoginResult } from './qr-login.js';
 import { normalizeDomainInput, type OobStart } from './oob-login.js';
-import type { ExchangeResult, MobileClient } from './qr-login.js';
+import type { ExchangeResult, GrantFamily, MobileClient } from './qr-login.js';
 
 export interface CliIo {
   write(stream: 'out' | 'err', text: string): void;
   readStdin(): Promise<string>;
   readPrompt(question: string): Promise<string>;
   isTty: boolean;
-  qrLogin: (qrUrl: string, options?: { fallbackDomain?: string }) => Promise<QrLoginResult>;
-  startOobLogin: (domain: string) => Promise<OobStart>;
+  qrLogin: (qrUrl: string, options?: { fallbackDomain?: string; family?: GrantFamily }) => Promise<QrLoginResult>;
+  startOobLogin: (domain: string, family: GrantFamily) => Promise<OobStart>;
   finishOobLogin: (client: MobileClient, pasted: string) => Promise<ExchangeResult>;
 }
 
@@ -42,13 +42,49 @@ function fallbackDomainFromEnv(): string | undefined {
   }
 }
 
-async function oobMain(io: CliIo, domain: string | undefined): Promise<number> {
+const FAMILIES = ['student', 'teacher', 'parent'] as const;
+
+function isFamily(value: string): value is GrantFamily {
+  return (FAMILIES as readonly string[]).includes(value);
+}
+
+interface ParsedArgs {
+  readonly rest: readonly string[];
+  readonly family?: GrantFamily;
+  readonly error?: string;
+}
+
+/** Pull `--family <value>` out of argv wherever it appears, keeping order otherwise. */
+function parseArgs(argv: readonly string[]): ParsedArgs {
+  const rest: string[] = [];
+  let family: GrantFamily | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] !== '--family') {
+      rest.push(argv[i]);
+      continue;
+    }
+    const value = argv[i + 1];
+    if (value === undefined) return { rest, error: '--family needs a value' };
+    if (!isFamily(value)) {
+      return { rest, error: `Unknown --family '${value}'; expected one of ${FAMILIES.join(', ')}` };
+    }
+    family = value;
+    i += 1;
+  }
+  return { rest, family };
+}
+
+async function oobMain(
+  io: CliIo,
+  domain: string | undefined,
+  family: GrantFamily,
+): Promise<number> {
   if (!domain) {
     io.write('err', usage());
     return 2;
   }
   try {
-    const start = await io.startOobLogin(domain);
+    const start = await io.startOobLogin(domain, family);
     io.write(
       'err',
       `Open this URL, sign in, and copy the code Canvas shows:\n\n  ${start.authUrl}\n\n`,
@@ -70,7 +106,7 @@ export function usage(): string {
   return (
     'Usage: canvas-parent-mcp-qr-login <qr-url>\n' +
     '   or: echo "<qr-url>" | canvas-parent-mcp-qr-login\n' +
-    '   or: canvas-parent-mcp-qr-login --oob <canvas-domain>\n' +
+    '   or: canvas-parent-mcp-qr-login --oob <canvas-domain> [--family student|teacher|parent]\n' +
     '        (no QR needed: prints an authorization URL, then reads the code you paste)\n' +
     '\n' +
     '<qr-url> is the decoded QR from <canvas>/profile/qr_mobile_login. It carries\n' +
@@ -82,6 +118,11 @@ export function usage(): string {
     "Canvas app: a 'code' in the URL, or an authorization code pasted back. The\n" +
     'printed URL carries no `state` and no device identity; the Android\n' +
     'User-Agent rides on the HTTP requests instead.\n' +
+    '\n' +
+    '--family picks the Canvas app to sign in as. On a QR it chooses which grant to\n' +
+    'redeem when the QR carries several (default: student first). With --oob there\n' +
+    'is no QR, so it selects the app directly. teacher and parent need their own\n' +
+    'User-Agent env var, listed below.\n' +
     '\n' +
     'Env: CANVAS_BASE_URL (domain when a QR URL carries none; `--oob` takes the\n' +
     '     same bare host as its argument),\n' +
@@ -95,13 +136,19 @@ export function usage(): string {
 }
 
 export async function run(argv: readonly string[], io: CliIo): Promise<number> {
-  if (argv[0] === '-h' || argv[0] === '--help') {
+  const parsed = parseArgs(argv);
+  if (parsed.error !== undefined) {
+    io.write('err', `${parsed.error}\n\n`);
+    io.write('err', usage());
+    return 2;
+  }
+  if (parsed.rest[0] === '-h' || parsed.rest[0] === '--help') {
     io.write('err', usage());
     return 0;
   }
-  if (argv[0] === '--oob') return oobMain(io, argv[1]);
+  if (parsed.rest[0] === '--oob') return oobMain(io, parsed.rest[1], parsed.family ?? 'student');
 
-  const qrUrl = argv[0] ?? (io.isTty ? '' : await io.readStdin());
+  const qrUrl = parsed.rest[0] ?? (io.isTty ? '' : await io.readStdin());
   if (!qrUrl) {
     io.write('err', usage());
     return 2;
@@ -109,8 +156,12 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
 
   try {
     const fallbackDomain = fallbackDomainFromEnv();
+    const options = {
+      ...(fallbackDomain === undefined ? {} : { fallbackDomain }),
+      ...(parsed.family === undefined ? {} : { family: parsed.family }),
+    };
     const result =
-      fallbackDomain === undefined ? await io.qrLogin(qrUrl) : await io.qrLogin(qrUrl, { fallbackDomain });
+      Object.keys(options).length === 0 ? await io.qrLogin(qrUrl) : await io.qrLogin(qrUrl, options);
     reportLogin(io, result);
     return 0;
   } catch (err) {

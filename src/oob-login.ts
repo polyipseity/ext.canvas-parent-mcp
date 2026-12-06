@@ -23,6 +23,7 @@ import {
   mobileIdentity,
   normalizeDomain,
   type ExchangeResult,
+  type GrantFamily,
   type MobileClient,
 } from './qr-login.js';
 
@@ -109,9 +110,12 @@ export interface OobStart {
  * from `finishOobLogin` because the code can only be read after the user opens
  * that URL.
  */
-export async function startOobLogin(rawDomain: string): Promise<OobStart> {
+export async function startOobLogin(
+  rawDomain: string,
+  family: GrantFamily = 'student',
+): Promise<OobStart> {
   const domain = normalizeDomainInput(rawDomain);
-  const client = await fetchMobileClient(domain, ssoHostFor(domain), mobileIdentity('student'));
+  const client = await fetchMobileClient(domain, ssoHostFor(domain), mobileIdentity(family));
   return { domain, client, authUrl: buildOobAuthUrl(client.baseUrl, client.clientId) };
 }
 
